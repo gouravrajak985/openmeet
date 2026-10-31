@@ -11,9 +11,10 @@ interface PreJoinScreenProps {
   roomId: string;
   onJoin: (username: string) => void;
   userName?: string;
+  allowNameEdit?: boolean; // For meet type: always allow name editing
 }
 
-export default function PreJoinScreen({ roomId, onJoin, userName }: PreJoinScreenProps) {
+export default function PreJoinScreen({ roomId, onJoin, userName, allowNameEdit }: PreJoinScreenProps) {
   const { setUsername, audioEnabled, videoEnabled, audioDeviceId, videoDeviceId } =
     useMeetingStore();
 
@@ -272,10 +273,10 @@ export default function PreJoinScreen({ roomId, onJoin, userName }: PreJoinScree
                       placeholder="Enter your name"
                       value={inputName}
                       onChange={(e) => setInputName(e.target.value)}
-                      disabled={!!userName}
-                      readOnly={!!userName}
+                      disabled={!!userName && !allowNameEdit}
+                      readOnly={!!userName && !allowNameEdit}
                       className={`prejoin-name-input w-full rounded-md-md bg-md-surface-container border border-md-outline-variant pl-12 pr-4 py-4 text-base text-md-on-surface outline-none transition-colors focus:border-md-primary ${
-                        userName ? "opacity-60 cursor-not-allowed select-none" : ""
+                        userName && !allowNameEdit ? "opacity-60 cursor-not-allowed select-none" : ""
                       }`}
                     />
                   </div>

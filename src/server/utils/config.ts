@@ -28,6 +28,11 @@ const envSchema = z.object({
   LOG_FORMAT: z.enum(["json", "pretty"]).optional(),
   // URL the egress agent will use to load the recorder view (may differ from NEXT_PUBLIC_API_URL if egress runs in a different network)
   RECORDING_BASE_URL: z.string().optional(),
+  // Google OAuth (for dashboard login)
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  // NextAuth secret
+  AUTH_SECRET: z.string().optional(),
 });
 
 function collectRawEnv() {
@@ -56,6 +61,9 @@ function collectRawEnv() {
     AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME,
     AWS_S3_REGION: process.env.AWS_S3_REGION,
     RECORDING_BASE_URL: process.env.RECORDING_BASE_URL,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    AUTH_SECRET: process.env.AUTH_SECRET,
   };
 }
 

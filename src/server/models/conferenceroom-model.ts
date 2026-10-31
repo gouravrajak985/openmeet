@@ -50,6 +50,11 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
       type: Date,
       default: null,
     },
+    createdBy: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,

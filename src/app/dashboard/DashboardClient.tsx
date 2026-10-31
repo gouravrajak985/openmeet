@@ -1,0 +1,467 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Video, LogOut, Plus, Coins, Loader2, Copy, ExternalLink, CheckCircle, Square, Clock, Play } from "lucide-react";
+import { toast } from "sonner";
+import { Session } from "@/lib/auth";
+
+interface DashboardClientProps {
+  session: Session | null;
+}
+
+// Custom sign in - redirect to Google OAuth
+const signIn = () => {
+  window.location.href = "/api/v1/auth/google";
+};
+
+// Custom sign out
+const signOut = async () => {
+  await fetch("/api/v1/auth/signout", { method: "POST" });
+  window.location.href = "/dashboard";
+};
+
+interface MeetResult {
+  meetCode: string;
+  roomId: string;
+  startUrl: string;
+  joinUrl: string;
+}
+
+interface MeetHistoryItem {
+  meetCode: string;
+  roomId: string;
+  status: "scheduled" | "active" | "ended";
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+const statusConfig = {
+  scheduled: { label: "Scheduled", color: "bg-yellow-500/20 text-yellow-400", icon: Clock },
+  active: { label: "Active", color: "bg-green-500/20 text-green-400", icon: Play },
+  ended: { label: "Ended", color: "bg-md-outline-variant/30 text-md-on-surface-variant", icon: Square },
+};
+
+function formatRelativeTime(dateString: string): string {
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMins / 60);
+  const diffDays = Math.floor(diffHours / 24);
+
+  if (diffMins < 1) return "Just now";
+  if (diffMins < 60) return `${diffMins}m ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return date.toLocaleDateString();
+}
+
+export default function DashboardClient({ session }: DashboardClientProps) {
+  const router = useRouter();
+  const [isCreating, setIsCreating] = useState(false);
+  const [createdMeet, setCreatedMeet] = useState<MeetResult | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [meets, setMeets] = useState<MeetHistoryItem[]>([]);
+  const [isLoadingMeets, setIsLoadingMeets] = useState(false);
+  const [endingMeetId, setEndingMeetId] = useState<string | null>(null);
+
+  // Fetch user's meets
+  const fetchMeets = async () => {
+    if (!session?.user) return;
+    setIsLoadingMeets(true);
+    try {
+      const response = await fetch("/api/dashboard/meets");
+      const data = await response.json();
+      if (data.success && data.data?.meets) {
+        setMeets(data.data.meets);
+      }
+    } catch (error) {
+      console.error("Failed to fetch meets:", error);
+    } finally {
+      setIsLoadingMeets(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMeets();
+  }, [session?.user]);
+
+  // End a meet
+  const handleEndMeet = async (meetCode: string) => {
+    setEndingMeetId(meetCode);
+    try {
+      const response = await fetch(`/api/dashboard/meets/${meetCode}/end`, {
+        method: "POST",
+      });
+      const data = await response.json();
+      if (data.success) {
+        toast.success("Meet ended successfully");
+        fetchMeets(); // Refresh the list
+      } else {
+        throw new Error(data.message || "Failed to end meet");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to end meet");
+    } finally {
+      setEndingMeetId(null);
+    }
+  };
+
+  const handleCreateMeet = async () => {
+    setIsCreating(true);
+    try {
+      const response = await fetch("/api/dashboard/meets/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || data.message || "Failed to create meet");
+      }
+
+      setCreatedMeet(data.data);
+      toast.success("Meet created successfully!");
+      fetchMeets(); // Refresh the list
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to create meet");
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const copyToClipboard = async (text: string, field: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      toast.success("Copied to clipboard!");
+      setTimeout(() => setCopiedField(null), 2000);
+    } catch {
+      toast.error("Failed to copy");
+    }
+  };
+
+  // Not logged in - show login screen
+  if (!session?.user) {
+    return (
+      <div className="min-h-screen bg-md-surface flex flex-col justify-center items-center p-6">
+        <div className="text-center max-w-md">
+          {/* Logo */}
+          <div className="mb-8 w-20 h-20 mx-auto rounded-2xl bg-md-primary flex items-center justify-center shadow-lg shadow-md-primary/20">
+            <Video className="w-10 h-10 text-md-on-primary" />
+          </div>
+
+          <h1 className="text-4xl font-bold text-md-on-surface mb-4">
+            Shery<span className="text-md-primary">Meet</span> Dashboard
+          </h1>
+          <p className="text-md-on-surface-variant mb-8">
+            Sign in to create instant video meetings
+          </p>
+
+          <button
+            onClick={signIn}
+            className="inline-flex items-center justify-center gap-3 w-full max-w-xs mx-auto px-6 py-4 bg-md-surface-container border border-md-outline-variant rounded-xl hover:bg-md-surface-container-high transition-colors"
+          >
+            <svg className="w-5 h-5" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+              />
+            </svg>
+            <span className="text-md-on-surface font-medium">Sign in with Google</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Logged in - show dashboard
+  return (
+    <div className="min-h-screen bg-md-surface">
+      {/* Header */}
+      <header className="border-b border-md-outline-variant">
+        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-md-primary flex items-center justify-center">
+              <Video className="w-5 h-5 text-md-on-primary" />
+            </div>
+            <span className="text-xl font-bold text-md-on-surface">
+              Shery<span className="text-md-primary">Meet</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4">
+            {/* Wallet Balance */}
+            <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-md-surface-container border border-md-outline-variant">
+              <Coins className="w-4 h-4 text-yellow-500" />
+              <span className="text-sm font-medium text-md-on-surface">
+                {session.user.wallet?.coins ?? 0} coins
+              </span>
+            </div>
+
+            {/* User Info */}
+            <div className="flex items-center gap-3">
+              {session.user.image && (
+                <img
+                  src={session.user.image}
+                  alt={session.user.name || "User"}
+                  className="w-9 h-9 rounded-full"
+                />
+              )}
+              <span className="text-sm text-md-on-surface-variant hidden sm:inline">
+                {session.user.name}
+              </span>
+            </div>
+
+            <button
+              onClick={signOut}
+              className="p-2 rounded-full hover:bg-md-surface-container-high transition-colors text-md-on-surface-variant"
+              title="Sign out"
+            >
+              <LogOut className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-4xl mx-auto px-6 py-10">
+        <div className="text-center mb-10">
+          <h1 className="text-3xl font-bold text-md-on-surface mb-2">Welcome back, {session.user.name?.split(" ")[0]}!</h1>
+          <p className="text-md-on-surface-variant">Create instant video meetings with one click</p>
+        </div>
+
+        {/* Create Meet Button */}
+        <div className="flex justify-center mb-10">
+          <button
+            onClick={handleCreateMeet}
+            disabled={isCreating || (session.user.wallet?.coins ?? 0) < 1}
+            className="inline-flex items-center justify-center gap-3 px-8 py-4 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isCreating ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Creating meet...
+              </>
+            ) : (
+              <>
+                <Plus className="w-5 h-5" />
+                Create New Meet
+              </>
+            )}
+          </button>
+        </div>
+
+        {(session.user.wallet?.coins ?? 0) < 1 && (
+          <div className="text-center mb-8">
+            <p className="text-md-error text-sm">
+              You need at least 1 coin to create a meet. Contact support to add coins.
+            </p>
+          </div>
+        )}
+
+        {/* Created Meet Details */}
+        {createdMeet && (
+          <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6 max-w-lg mx-auto animate-fade-in">
+            <div className="flex items-center gap-2 text-md-primary mb-4">
+              <CheckCircle className="w-5 h-5" />
+              <span className="font-medium">Meet Created!</span>
+            </div>
+
+            <div className="space-y-4">
+              {/* Meet Code */}
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
+                  Meet Code
+                </label>
+                <div className="flex items-center gap-2 mt-1">
+                  <code className="flex-1 px-3 py-2 bg-md-surface-container-low rounded-lg text-md-on-surface font-mono">
+                    {createdMeet.meetCode}
+                  </code>
+                  <button
+                    onClick={() => copyToClipboard(createdMeet.meetCode, "meetCode")}
+                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+                    title="Copy meet code"
+                  >
+                    {copiedField === "meetCode" ? (
+                      <CheckCircle className="w-4 h-4 text-md-primary" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Start URL (for host) */}
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
+                  Your Start URL (Host)
+                </label>
+                <div className="flex items-center gap-2 mt-1">
+                  <input
+                    type="text"
+                    readOnly
+                    value={createdMeet.startUrl}
+                    className="flex-1 px-3 py-2 bg-md-surface-container-low rounded-lg text-md-on-surface text-sm truncate"
+                  />
+                  <button
+                    onClick={() => copyToClipboard(createdMeet.startUrl, "startUrl")}
+                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+                    title="Copy start URL"
+                  >
+                    {copiedField === "startUrl" ? (
+                      <CheckCircle className="w-4 h-4 text-md-primary" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
+                    )}
+                  </button>
+                  <a
+                    href={createdMeet.startUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+                    title="Open in new tab"
+                  >
+                    <ExternalLink className="w-4 h-4 text-md-on-surface-variant" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Join URL (for participants) */}
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
+                  Participant Join URL
+                </label>
+                <div className="flex items-center gap-2 mt-1">
+                  <input
+                    type="text"
+                    readOnly
+                    value={createdMeet.joinUrl}
+                    className="flex-1 px-3 py-2 bg-md-surface-container-low rounded-lg text-md-on-surface text-sm truncate"
+                  />
+                  <button
+                    onClick={() => copyToClipboard(createdMeet.joinUrl, "joinUrl")}
+                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+                    title="Copy join URL"
+                  >
+                    {copiedField === "joinUrl" ? (
+                      <CheckCircle className="w-4 h-4 text-md-primary" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
+                    )}
+                  </button>
+                </div>
+                <p className="text-xs text-md-on-surface-variant mt-1">
+                  Share this link with participants. They will enter their name to join.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-md-outline-variant">
+              <button
+                onClick={() => setCreatedMeet(null)}
+                className="text-sm text-md-on-surface-variant hover:text-md-on-surface transition-colors"
+              >
+                Create another meet
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Meet History */}
+        <div className="mt-12">
+          <h2 className="text-xl font-bold text-md-on-surface mb-4">Your Meets</h2>
+
+          {isLoadingMeets ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="w-6 h-6 animate-spin text-md-primary" />
+            </div>
+          ) : meets.length === 0 ? (
+            <div className="text-center py-8 text-md-on-surface-variant">
+              No meets yet. Create your first meet above!
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {meets.map((meet) => {
+                const StatusIcon = statusConfig[meet.status].icon;
+                const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+                const joinUrl = `${baseUrl}/meet/${meet.roomId}`;
+
+                return (
+                  <div
+                    key={meet.roomId}
+                    onClick={() => router.push(`/dashboard/meets/${meet.roomId}`)}
+                    className="bg-md-surface-container border border-md-outline-variant rounded-xl p-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-md-surface-container-high transition-colors"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      {/* Status Badge */}
+                      <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusConfig[meet.status].color}`}>
+                        <StatusIcon className="w-3 h-3" />
+                        {statusConfig[meet.status].label}
+                      </div>
+
+                      {/* Meet Code */}
+                      <code className="font-mono text-sm text-md-on-surface">
+                        {meet.meetCode}
+                      </code>
+
+                      {/* Created Time */}
+                      <span className="text-xs text-md-on-surface-variant hidden sm:inline">
+                        {formatRelativeTime(meet.createdAt)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {/* Copy Join URL */}
+                      <button
+                        onClick={(e) => { e.stopPropagation(); copyToClipboard(joinUrl, `join-${meet.roomId}`); }}
+                        className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+                        title="Copy join URL"
+                      >
+                        {copiedField === `join-${meet.roomId}` ? (
+                          <CheckCircle className="w-4 h-4 text-md-primary" />
+                        ) : (
+                          <Copy className="w-4 h-4 text-md-on-surface-variant" />
+                        )}
+                      </button>
+
+                      {/* End Meeting (only for active) */}
+                      {meet.status === "active" && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleEndMeet(meet.meetCode); }}
+                          disabled={endingMeetId === meet.meetCode}
+                          className="px-3 py-1.5 text-xs font-medium bg-md-error-container text-md-on-error-container rounded-lg hover:opacity-80 transition-opacity disabled:opacity-50"
+                        >
+                          {endingMeetId === meet.meetCode ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            "End"
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

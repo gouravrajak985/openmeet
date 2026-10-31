@@ -110,3 +110,38 @@ export async function endMeeting(roomId: string, token: string): Promise<EndMeet
   }
   return res.json();
 }
+
+interface GetMeetTokenParams {
+  roomId: string;
+  name: string;
+}
+
+interface GetMeetTokenResponse {
+  success: boolean;
+  message?: string;
+  data?: {
+    token?: string;
+    meet?: PublicMeetDetails;
+    meetStatus?: StatusType;
+  };
+}
+
+/**
+ * Get a participant token for meet type sessions.
+ * Used when joining via joinUrl without a pre-existing token.
+ */
+export async function getMeetToken({
+  roomId,
+  name,
+}: GetMeetTokenParams): Promise<GetMeetTokenResponse> {
+  const res = await fetch(`/api/server/${roomId}/get-token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    return { success: false, message: error.message || `Request failed with status ${res.status}` };
+  }
+  return res.json();
+}

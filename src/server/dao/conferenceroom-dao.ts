@@ -18,6 +18,7 @@ export interface ICreateConferenceRoomInput {
   passcode?: string | null;
   isRecording?: boolean;
   isTranscription?: boolean;
+  createdBy?: string;
 }
 
 export class ConferenceRoomDao {
@@ -71,6 +72,21 @@ export class ConferenceRoomDao {
       query = query.select(select);
     }
     return await query.lean<IConferenceRoom>();
+  }
+
+  /**
+   * Retrieves multiple conference rooms matching the given filter.
+   */
+  static async getConferenceRooms(
+    filter: QueryFilter<IConferenceRoom>,
+    select?: QuerySelect,
+  ): Promise<IConferenceRoom[]> {
+    await dbConnect();
+    let query = ConferenceRoom.find(filter).select("-passcode").sort({ createdAt: -1 });
+    if (select) {
+      query = query.select(select);
+    }
+    return await query.lean<IConferenceRoom[]>();
   }
 
   /**

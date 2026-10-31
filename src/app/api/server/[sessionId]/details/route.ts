@@ -5,6 +5,7 @@ import { runMiddlewares } from "@/server/middleware/run-middlewares";
 import { requestIdMiddleware } from "@/server/middleware/requestid-middleware";
 import { ipRateLimitMiddleware } from "@/server/middleware/ip-rate-limit-middleware";
 import { AuthenticatedRequest } from "@/server/types/auth.types";
+import { ConferenceRoomType } from "@/server/types/conferenceroom.types";
 
 function getRoomIdFromPath(request: AuthenticatedRequest): string | null {
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
@@ -14,10 +15,10 @@ function getRoomIdFromPath(request: AuthenticatedRequest): string | null {
 
 /**
  * GET /api/server/[sessionId]/details
- * Returns the public meeting details. Requires a valid LiveKit room token for
- * that room in the Authorization header (Bearer) — possession of a signed
- * token is the credential, so meeting metadata is never exposed to callers
- * who were not invited.
+ * Returns the public meeting details.
+ *
+ * For webinar type: Requires a valid LiveKit room token in Authorization header.
+ * For meet type: No token required (participants can view basic details).
  */
 export async function getDetailsHandler(request: AuthenticatedRequest): Promise<Response> {
   try {
@@ -26,6 +27,14 @@ export async function getDetailsHandler(request: AuthenticatedRequest): Promise<
       throw new ApiError("Room ID is required", 400);
     }
 
+    const meet = await getSessionDetails({ roomId });
+
+    // For meet type, allow unauthenticated access to basic details
+    if (meet.type === ConferenceRoomType.Meeting) {
+      return ApiResponse.success(toPublicMeetDetails(meet));
+    }
+
+    // For webinar type, require token authentication
     const authHeader = request.headers.get("authorization") || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
     if (!token) {
@@ -34,7 +43,6 @@ export async function getDetailsHandler(request: AuthenticatedRequest): Promise<
     // Throws 401 on an invalid/expired token or a token for another room.
     await verifyRoomToken(token, roomId);
 
-    const meet = await getSessionDetails({ roomId });
     return ApiResponse.success(toPublicMeetDetails(meet));
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to fetch meeting details");

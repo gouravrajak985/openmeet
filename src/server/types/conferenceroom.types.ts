@@ -20,6 +20,9 @@ export interface IConferenceRoom {
   passcode: string | null;
   isRecording: boolean;
   isTranscription: boolean;
+  createdBy?: string; // User ID for meet type
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 export interface IConferenceRoomDocument extends Document {
   roomId: string;
@@ -31,6 +34,7 @@ export interface IConferenceRoomDocument extends Document {
   passcode: string | null;
   isRecording: boolean;
   isTranscription: boolean;
+  createdBy?: string; // User ID for meet type
   createdAt: Date;
   updatedAt: Date;
 }

@@ -16,7 +16,9 @@ import {
   getMeetingDetails,
   startMeeting,
   endMeeting,
+  getMeetToken,
   StatusType,
+  ConferenceRoomType,
 } from "./actions";
 interface MeetingPageClientProps {
   roomId: string;
@@ -30,6 +32,7 @@ export enum GateStatus {
   WAITING_HOST = "waitingHost",
   READY = "ready",
   ERROR = "error",
+  MEET_JOIN = "meetJoin", // For meet type: user needs to enter name
 }
 
 function GateScreen({
@@ -88,6 +91,7 @@ function GateScreen({
 }
 
 export default function MeetingPageClient({ roomId, token }: MeetingPageClientProps) {
+
   // Defining the meeting store and local state for managing the meeting page.
   const {
     username,
@@ -106,6 +110,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   const [hasEntered, setHasEntered] = useState(false);
   const [activeToken, setActiveToken] = useState("");
   const [gateStatus, setGateStatus] = useState<GateStatus>(GateStatus.VERIFYING);
+
   const [gateMessage, setGateMessage] = useState("");
   const [isStarting, setIsStarting] = useState(false);
   const verifyParamsRef = useRef({ token: "", password: "" });
@@ -219,9 +224,27 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         resolvedPassword = params.get("password") || "";
       }
     }
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       if (!resolvedToken) {
-        // No token means we can't prove roomAdmin at all.
+        try {
+          const res = await fetch(`/api/server/${roomId}/details`);
+          if (res.ok) {
+            const result = await res.json();
+            if (result.success && result.data?.type === ConferenceRoomType.Meeting) {
+              setMeetDetails(result.data);
+              if (result.data.status === StatusType.Ended) {
+                setGateMessage("This meeting has already ended.");
+                setGateStatus(GateStatus.ERROR);
+                return;
+              }
+              setGateStatus(GateStatus.MEET_JOIN);
+              return;
+            }
+          }
+        } catch {
+          // Failed to fetch details - proceed with NO_ACCESS
+        }
+
         setGateStatus(GateStatus.NO_ACCESS);
         return;
       }
@@ -244,7 +267,57 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       clearTimeout(timer);
       resetMeetingStore();
     };
-  }, [resetMeetingStore, token, setUsername, setEmail, verifyToken]);
+  }, [resetMeetingStore, roomId, token, setUsername, setEmail, verifyToken, setMeetDetails]);
+  // Handle join for meet type sessions (participants entering name)
+  const handleMeetJoin = useCallback(
+    async (enteredName: string) => {
+      setConnectionStatus(true, false, null);
+      try {
+        const envUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+        if (!envUrl) {
+          throw new Error(
+            "NEXT_PUBLIC_LIVEKIT_URL environment variable is not defined on the client",
+          );
+        }
+
+        // Get token using the entered name
+        const result = await getMeetToken({ roomId, name: enteredName });
+        if (!result.success || !result.data?.token) {
+          setConnectionStatus(false, false, null);
+          toast.error(result.message || "Unable to join the meeting.");
+          return;
+        }
+
+        // Check if meeting is active
+        if (result.data.meetStatus === StatusType.Ended) {
+          setConnectionStatus(false, false, null);
+          toast.error("This meeting has already ended.");
+          return;
+        }
+
+        // If meeting hasn't started yet, show waiting screen
+        if (result.data.meetStatus === StatusType.Scheduled) {
+          setActiveToken(result.data.token);
+          verifyParamsRef.current = { token: result.data.token, password: "" };
+          setGateStatus(GateStatus.WAITING_HOST);
+          setConnectionStatus(false, false, null);
+          return;
+        }
+
+        const joinToken = result.data.token;
+        setActiveToken(joinToken);
+        setUsername(enteredName);
+        setServerUrl(envUrl);
+        setMeetingInfo(roomId, joinToken);
+        setHasEntered(true);
+      } catch {
+        setConnectionStatus(false, false, null);
+        toast.error("Could not join the meeting. Please try again.");
+      }
+    },
+    [roomId, setConnectionStatus, setMeetingInfo, setUsername],
+  );
+
   // Handle the user clicking the "Join" button to enter the meeting.
   const handleJoin = useCallback(async () => {
     // Set the connection status to indicate that we are attempting to join the meeting.
@@ -411,6 +484,10 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   }
 
   if (gateStatus === GateStatus.NO_ACCESS) {
+    console.log("[MeetPage] Rendering NO_ACCESS screen");
+    if (typeof window !== "undefined") {
+      alert("Showing NO_ACCESS! gateStatus: " + gateStatus);
+    }
     return (
       <GateScreen
         eyebrow="Invite only"
@@ -489,6 +566,11 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         </button>
       </GateScreen>
     );
+  }
+
+  // Meet type: participant joining without token - show prejoin with name entry
+  if (gateStatus === GateStatus.MEET_JOIN) {
+    return <PreJoinScreen roomId={roomId} onJoin={handleMeetJoin} allowNameEdit />;
   }
 
   if (hasEntered) {

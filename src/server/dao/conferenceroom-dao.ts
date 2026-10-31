@@ -3,6 +3,7 @@ import ConferenceRoom from "@/server/models/conferenceroom-model";
 import {
   StatusType,
   ConferenceRoomType,
+  JoinType,
   IConferenceRoom,
   IConferenceRoomDocument,
 } from "@/server/types/conferenceroom.types";
@@ -13,6 +14,7 @@ export interface ICreateConferenceRoomInput {
   roomCode: string;
   status?: StatusType;
   type?: ConferenceRoomType;
+  joinType?: JoinType | null;
   startedAt?: Date | null;
   endedAt?: Date | null;
   passcode?: string | null;

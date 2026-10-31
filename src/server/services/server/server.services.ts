@@ -11,6 +11,7 @@ import {
   StatusType,
   IConferenceRoom,
   ConferenceRoomType,
+  JoinType,
   RecordingStatus,
 } from "@/server/types/conferenceroom.types";
 
@@ -33,6 +34,7 @@ export interface PublicMeetDetails {
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;
@@ -46,6 +48,7 @@ export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
     roomCode: room.roomCode,
     status: room.status,
     type: room.type,
+    joinType: room.joinType || null,
     isRecording: room.isRecording,
     isTranscription: room.isTranscription,
     hasPasscode: Boolean(room.passcode),

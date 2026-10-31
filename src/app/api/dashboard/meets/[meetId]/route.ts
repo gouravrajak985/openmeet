@@ -8,7 +8,7 @@ import {
 } from "@/server/middleware/user-auth-middleware";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { config } from "@/server/utils/config";
-import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
+import { StatusType } from "@/server/types/conferenceroom.types";
 import { generateToken } from "@/server/services/livekit/generate-token";
 import { IParticipant, ParticipantRole } from "@/types/roles";
 
@@ -20,7 +20,7 @@ function getMeetIdFromPath(request: UserAuthenticatedRequest): string | null {
 
 /**
  * GET /api/dashboard/meets/[meetId]
- * Returns details of a specific meet
+ * Returns details of a specific session (meet or webinar)
  */
 async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Response> {
   try {
@@ -31,51 +31,52 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
 
     const meetId = getMeetIdFromPath(request);
     if (!meetId) {
-      throw new ApiError("Meet ID is required", 400);
+      throw new ApiError("Session ID is required", 400);
     }
 
-    // Find by roomId or roomCode
-    const meet = await ConferenceRoomDao.getConferenceRoom({
+    // Find by roomId or roomCode (both meet and webinar types)
+    const session = await ConferenceRoomDao.getConferenceRoom({
       $or: [{ roomId: meetId }, { roomCode: meetId }],
-      type: ConferenceRoomType.Meeting,
       createdBy: user._id.toString(),
     } as any);
 
-    if (!meet) {
-      throw new ApiError("Meet not found", 404);
+    if (!session) {
+      throw new ApiError("Session not found", 404);
     }
 
     const baseUrl = config.NEXT_PUBLIC_API_URL;
 
-    // Generate host token if meet is not ended
-    let startUrl = `${baseUrl}/meet/${meet.roomId}`;
-    if (meet.status !== StatusType.Ended) {
+    // Generate host token if session is not ended
+    let startUrl = `${baseUrl}/meet/${session.roomId}`;
+    if (session.status !== StatusType.Ended) {
       const participant: IParticipant = {
         name: user.name,
         role: ParticipantRole.HOST,
         email: user.email,
       };
       const token = await generateToken({
-        roomId: meet.roomId,
+        roomId: session.roomId,
         participant,
       });
       if (token) {
-        startUrl = `${baseUrl}/meet/${meet.roomId}#token=${encodeURIComponent(token)}`;
+        startUrl = `${baseUrl}/meet/${session.roomId}#token=${encodeURIComponent(token)}`;
       }
     }
 
     return ApiResponse.success({
-      meetCode: meet.roomCode,
-      roomId: meet.roomId,
-      status: meet.status,
+      meetCode: session.roomCode,
+      roomId: session.roomId,
+      type: session.type,
+      joinType: session.joinType || null,
+      status: session.status,
       startUrl,
-      joinUrl: `${baseUrl}/meet/${meet.roomId}`,
-      createdAt: meet.createdAt,
-      startedAt: meet.startedAt,
-      endedAt: meet.endedAt,
+      joinUrl: `${baseUrl}/meet/${session.roomId}`,
+      createdAt: session.createdAt,
+      startedAt: session.startedAt,
+      endedAt: session.endedAt,
     });
   } catch (error) {
-    return ApiResponse.fromError(error, "Failed to fetch meet details");
+    return ApiResponse.fromError(error, "Failed to fetch session details");
   }
 }
 

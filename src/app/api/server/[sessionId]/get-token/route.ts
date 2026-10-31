@@ -9,7 +9,7 @@ import { AuthenticatedRequest } from "@/server/types/auth.types";
 import { getSessionDetails, toPublicMeetDetails } from "@/server/services/server/server.services";
 import { generateToken } from "@/server/services/livekit/generate-token";
 import { IParticipant, ParticipantRole } from "@/types/roles";
-import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
+import { ConferenceRoomType, JoinType, StatusType } from "@/server/types/conferenceroom.types";
 
 const getTokenSchema = z.object({
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
@@ -23,9 +23,12 @@ function getRoomIdFromPath(request: AuthenticatedRequest): string | null {
 
 /**
  * POST /api/server/[sessionId]/get-token
- * Called by participants joining a meet (type=meet) to get a participant token.
+ * Called by participants joining a session to get a participant token.
  * No prior token required - just provide a name.
- * Only works for meet type sessions, not webinars.
+ *
+ * Works for:
+ * - Meet type sessions: participants get full permissions (can publish audio/video)
+ * - Webinar type with anonymous joinType: participants get viewer permissions (no publish)
  */
 async function getTokenHandler(request: AuthenticatedRequest): Promise<Response> {
   try {
@@ -39,17 +42,22 @@ async function getTokenHandler(request: AuthenticatedRequest): Promise<Response>
     // Get session details
     const session = await getSessionDetails({ roomId });
 
-    // Only allow for meet type sessions
-    if (session.type !== ConferenceRoomType.Meeting) {
-      throw new ApiError("This endpoint is only for meet type sessions", 400);
+    // Allow meet type OR webinar with anonymous join
+    const isMeet = session.type === ConferenceRoomType.Meeting;
+    const isWebinarAnonymous = session.type === ConferenceRoomType.Webinar && session.joinType === JoinType.Anonymous;
+
+    if (!isMeet && !isWebinarAnonymous) {
+      throw new ApiError("This endpoint is only for meet sessions or webinars with anonymous join", 400);
     }
 
-    // Check if meeting has ended
+    // Check if session has ended
     if (session.status === StatusType.Ended) {
-      throw new ApiError("This meeting has already ended", 400);
+      throw new ApiError("This session has already ended", 400);
     }
 
     // Generate participant token
+    // For meet: PARTICIPANT role with full publish permissions
+    // For webinar: PARTICIPANT role but generateToken will restrict publish based on room type
     const participant: IParticipant = {
       name: name.trim(),
       role: ParticipantRole.PARTICIPANT,

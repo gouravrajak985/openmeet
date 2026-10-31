@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Video, LogOut, Plus, Coins, Loader2, Copy, ExternalLink, CheckCircle, Square, Clock, Play } from "lucide-react";
+import { Video, LogOut, Plus, Coins, Loader2, Copy, ExternalLink, CheckCircle, Square, Clock, Play, Radio } from "lucide-react";
 import { toast } from "sonner";
 import { Session } from "@/lib/auth";
 
@@ -24,6 +24,7 @@ const signOut = async () => {
 interface MeetResult {
   meetCode: string;
   roomId: string;
+  type: "meet" | "webinar";
   startUrl: string;
   joinUrl: string;
 }
@@ -31,6 +32,8 @@ interface MeetResult {
 interface MeetHistoryItem {
   meetCode: string;
   roomId: string;
+  type: "meet" | "webinar";
+  joinType?: "anonymous" | "registered" | null;
   status: "scheduled" | "active" | "ended";
   createdAt: string;
   startedAt: string | null;
@@ -60,7 +63,8 @@ function formatRelativeTime(dateString: string): string {
 
 export default function DashboardClient({ session }: DashboardClientProps) {
   const router = useRouter();
-  const [isCreating, setIsCreating] = useState(false);
+  const [isCreatingMeet, setIsCreatingMeet] = useState(false);
+  const [isCreatingWebinar, setIsCreatingWebinar] = useState(false);
   const [createdMeet, setCreatedMeet] = useState<MeetResult | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [meets, setMeets] = useState<MeetHistoryItem[]>([]);
@@ -109,27 +113,41 @@ export default function DashboardClient({ session }: DashboardClientProps) {
     }
   };
 
-  const handleCreateMeet = async () => {
-    setIsCreating(true);
+  const handleCreateSession = async (type: "meet" | "webinar") => {
+    const isWebinar = type === "webinar";
+    if (isWebinar) {
+      setIsCreatingWebinar(true);
+    } else {
+      setIsCreatingMeet(true);
+    }
+
     try {
       const response = await fetch("/api/dashboard/meets/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type,
+          joinType: isWebinar ? "anonymous" : undefined,
+        }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || data.message || "Failed to create meet");
+        throw new Error(data.error || data.message || `Failed to create ${type}`);
       }
 
       setCreatedMeet(data.data);
-      toast.success("Meet created successfully!");
-      fetchMeets(); // Refresh the list
+      toast.success(`${isWebinar ? "Webinar" : "Meet"} created successfully!`);
+      fetchMeets();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to create meet");
+      toast.error(error instanceof Error ? error.message : `Failed to create ${type}`);
     } finally {
-      setIsCreating(false);
+      if (isWebinar) {
+        setIsCreatingWebinar(false);
+      } else {
+        setIsCreatingMeet(false);
+      }
     }
   };
 
@@ -246,22 +264,40 @@ export default function DashboardClient({ session }: DashboardClientProps) {
           <p className="text-md-on-surface-variant">Create instant video meetings with one click</p>
         </div>
 
-        {/* Create Meet Button */}
-        <div className="flex justify-center mb-10">
+        {/* Create Session Buttons */}
+        <div className="flex justify-center gap-4 mb-10 flex-wrap">
           <button
-            onClick={handleCreateMeet}
-            disabled={isCreating || (session.user.wallet?.coins ?? 0) < 1}
+            onClick={() => handleCreateSession("meet")}
+            disabled={isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1}
             className="inline-flex items-center justify-center gap-3 px-8 py-4 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isCreating ? (
+            {isCreatingMeet ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin" />
-                Creating meet...
+                Creating...
               </>
             ) : (
               <>
-                <Plus className="w-5 h-5" />
-                Create New Meet
+                <Video className="w-5 h-5" />
+                Create Meet
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={() => handleCreateSession("webinar")}
+            disabled={isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1}
+            className="inline-flex items-center justify-center gap-3 px-8 py-4 bg-md-tertiary hover:opacity-90 text-md-on-tertiary rounded-full text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isCreatingWebinar ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              <>
+                <Radio className="w-5 h-5" />
+                Create Webinar
               </>
             )}
           </button>
@@ -275,12 +311,12 @@ export default function DashboardClient({ session }: DashboardClientProps) {
           </div>
         )}
 
-        {/* Created Meet Details */}
+        {/* Created Session Details */}
         {createdMeet && (
           <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6 max-w-lg mx-auto animate-fade-in">
             <div className="flex items-center gap-2 text-md-primary mb-4">
               <CheckCircle className="w-5 h-5" />
-              <span className="font-medium">Meet Created!</span>
+              <span className="font-medium">{createdMeet.type === "webinar" ? "Webinar" : "Meet"} Created!</span>
             </div>
 
             <div className="space-y-4">
@@ -383,9 +419,9 @@ export default function DashboardClient({ session }: DashboardClientProps) {
           </div>
         )}
 
-        {/* Meet History */}
+        {/* Session History */}
         <div className="mt-12">
-          <h2 className="text-xl font-bold text-md-on-surface mb-4">Your Meets</h2>
+          <h2 className="text-xl font-bold text-md-on-surface mb-4">Your Sessions</h2>
 
           {isLoadingMeets ? (
             <div className="flex items-center justify-center py-8">
@@ -393,7 +429,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
             </div>
           ) : meets.length === 0 ? (
             <div className="text-center py-8 text-md-on-surface-variant">
-              No meets yet. Create your first meet above!
+              No sessions yet. Create your first meet or webinar above!
             </div>
           ) : (
             <div className="space-y-3">
@@ -401,6 +437,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                 const StatusIcon = statusConfig[meet.status].icon;
                 const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
                 const joinUrl = `${baseUrl}/meet/${meet.roomId}`;
+                const isWebinar = meet.type === "webinar";
 
                 return (
                   <div
@@ -409,6 +446,12 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                     className="bg-md-surface-container border border-md-outline-variant rounded-xl p-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-md-surface-container-high transition-colors"
                   >
                     <div className="flex items-center gap-4 min-w-0">
+                      {/* Type Badge */}
+                      <div className={`flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${isWebinar ? "bg-md-tertiary/20 text-md-tertiary" : "bg-md-primary/20 text-md-primary"}`}>
+                        {isWebinar ? <Radio className="w-3 h-3" /> : <Video className="w-3 h-3" />}
+                        {isWebinar ? "Webinar" : "Meet"}
+                      </div>
+
                       {/* Status Badge */}
                       <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusConfig[meet.status].color}`}>
                         <StatusIcon className="w-3 h-3" />

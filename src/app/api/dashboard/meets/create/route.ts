@@ -6,15 +6,18 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
-import { createMeet } from "@/server/services/meet/meet.services";
+import { createSession } from "@/server/services/meet/meet.services";
 import { generateToken } from "@/server/services/livekit/generate-token";
 import { IParticipant, ParticipantRole } from "@/types/roles";
 import { config } from "@/server/utils/config";
+import { ConferenceRoomType } from "@/server/types/conferenceroom.types";
 
 /**
  * POST /api/dashboard/meets/create
- * Creates a new meet for the authenticated dashboard user.
+ * Creates a new meet or webinar for the authenticated dashboard user.
  * Requires user authentication (Google OAuth) and sufficient coins.
+ *
+ * Body: { type?: "meet" | "webinar", joinType?: "anonymous" | "registered" }
  */
 async function createMeetHandler(request: UserAuthenticatedRequest): Promise<Response> {
   try {
@@ -23,8 +26,16 @@ async function createMeetHandler(request: UserAuthenticatedRequest): Promise<Res
       throw new ApiError("User not found", 401);
     }
 
-    // Create the meet (this checks coins and deducts them)
-    const { meetCode, roomId } = await createMeet({ userId: user._id.toString() });
+    const body = await request.json().catch(() => ({}));
+    const sessionType = body.type === "webinar" ? "webinar" : "meet";
+    const joinType = body.joinType === "anonymous" ? "anonymous" : body.joinType === "registered" ? "registered" : undefined;
+
+    // Create the session (this checks coins and deducts them)
+    const { sessionCode, roomId, type } = await createSession({
+      userId: user._id.toString(),
+      type: sessionType,
+      joinType,
+    });
 
     // Generate host token for the creator
     const participant: IParticipant = {
@@ -46,17 +57,20 @@ async function createMeetHandler(request: UserAuthenticatedRequest): Promise<Res
     const startUrl = `${config.NEXT_PUBLIC_API_URL}/meet/${roomId}#token=${encodeURIComponent(token)}`;
     const joinUrl = `${config.NEXT_PUBLIC_API_URL}/meet/${roomId}`;
 
+    const typeLabel = type === ConferenceRoomType.Webinar ? "Webinar" : "Meet";
+
     return ApiResponse.success(
       {
-        meetCode,
+        meetCode: sessionCode,
         roomId,
+        type,
         startUrl,
         joinUrl,
       },
-      "Meet created successfully",
+      `${typeLabel} created successfully`,
     );
   } catch (error) {
-    return ApiResponse.fromError(error, "Failed to create meet");
+    return ApiResponse.fromError(error, "Failed to create session");
   }
 }
 

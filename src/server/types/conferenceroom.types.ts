@@ -4,6 +4,12 @@ export enum ConferenceRoomType {
   Webinar = "webinar",
   Meeting = "meet",
 }
+
+export enum JoinType {
+  Registered = "registered",
+  Anonymous = "anonymous",
+}
+
 export enum StatusType {
   Scheduled = "scheduled",
   Active = "active",
@@ -15,12 +21,13 @@ export interface IConferenceRoom {
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType;
   startedAt: Date | null;
   endedAt: Date | null;
   passcode: string | null;
   isRecording: boolean;
   isTranscription: boolean;
-  createdBy?: string; // User ID for meet type
+  createdBy?: string; // User ID for meet/webinar type
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -29,12 +36,13 @@ export interface IConferenceRoomDocument extends Document {
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType;
   startedAt: Date | null;
   endedAt: Date | null;
   passcode: string | null;
   isRecording: boolean;
   isTranscription: boolean;
-  createdBy?: string; // User ID for meet type
+  createdBy?: string; // User ID for meet/webinar type
   createdAt: Date;
   updatedAt: Date;
 }

@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Video, ArrowLeft, Copy, CheckCircle, Loader2, Square, Clock, Play, ExternalLink } from "lucide-react";
+import { Video, ArrowLeft, Copy, CheckCircle, Loader2, Square, Clock, Play, ExternalLink, Radio } from "lucide-react";
 import { toast } from "sonner";
 
 interface MeetDetails {
   meetCode: string;
   roomId: string;
+  type: "meet" | "webinar";
+  joinType?: "anonymous" | "registered" | null;
   status: "scheduled" | "active" | "ended";
   startUrl: string;
   joinUrl: string;
@@ -112,6 +114,8 @@ export default function MeetDetailPage() {
   }
 
   const StatusIcon = statusConfig[meet.status].icon;
+  const isWebinar = meet.type === "webinar";
+  const TypeIcon = isWebinar ? Radio : Video;
 
   return (
     <div className="min-h-screen bg-md-surface">
@@ -125,10 +129,10 @@ export default function MeetDetailPage() {
             <ArrowLeft className="w-5 h-5 text-md-on-surface-variant" />
           </button>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-md-primary flex items-center justify-center">
-              <Video className="w-5 h-5 text-md-on-primary" />
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isWebinar ? "bg-md-tertiary" : "bg-md-primary"}`}>
+              <TypeIcon className={`w-5 h-5 ${isWebinar ? "text-md-on-tertiary" : "text-md-on-primary"}`} />
             </div>
-            <span className="text-xl font-bold text-md-on-surface">Meet Details</span>
+            <span className="text-xl font-bold text-md-on-surface">{isWebinar ? "Webinar" : "Meet"} Details</span>
           </div>
         </div>
       </header>
@@ -136,8 +140,15 @@ export default function MeetDetailPage() {
       {/* Content */}
       <main className="max-w-4xl mx-auto px-6 py-10">
         <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6">
-          {/* Status & Meet Code */}
-          <div className="flex items-center gap-4 mb-6">
+          {/* Type, Status & Code */}
+          <div className="flex items-center gap-4 mb-6 flex-wrap">
+            {/* Type Badge */}
+            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium ${isWebinar ? "bg-md-tertiary/20 text-md-tertiary" : "bg-md-primary/20 text-md-primary"}`}>
+              <TypeIcon className="w-4 h-4" />
+              {isWebinar ? "Webinar" : "Meet"}
+              {meet.joinType && <span className="opacity-70">({meet.joinType})</span>}
+            </div>
+            {/* Status Badge */}
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${statusConfig[meet.status].color}`}>
               <StatusIcon className="w-4 h-4" />
               {statusConfig[meet.status].label}

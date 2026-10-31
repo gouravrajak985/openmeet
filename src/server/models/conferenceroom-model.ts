@@ -3,6 +3,7 @@ import { config } from "../utils/config";
 import {
   ConferenceRoomType,
   IConferenceRoomDocument,
+  JoinType,
   StatusType,
 } from "../types/conferenceroom.types";
 
@@ -33,6 +34,11 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
       type: String,
       enum: Object.values(ConferenceRoomType),
       default: ConferenceRoomType.Meeting,
+    },
+    joinType: {
+      type: String,
+      enum: Object.values(JoinType),
+      default: null,
     },
     isRecording: {
       type: Boolean,

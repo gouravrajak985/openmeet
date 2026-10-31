@@ -15,11 +15,17 @@ export enum ConferenceRoomType {
   Meeting = "meet",
 }
 
+export enum JoinType {
+  Registered = "registered",
+  Anonymous = "anonymous",
+}
+
 interface PublicMeetDetails {
   roomId: string;
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;

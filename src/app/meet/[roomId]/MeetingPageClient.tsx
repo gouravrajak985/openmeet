@@ -19,6 +19,7 @@ import {
   getMeetToken,
   StatusType,
   ConferenceRoomType,
+  JoinType,
 } from "./actions";
 interface MeetingPageClientProps {
   roomId: string;
@@ -230,10 +231,14 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
           const res = await fetch(`/api/server/${roomId}/details`);
           if (res.ok) {
             const result = await res.json();
-            if (result.success && result.data?.type === ConferenceRoomType.Meeting) {
+            // Allow joining for: meet type OR webinar with anonymous join
+            const isMeet = result.data?.type === ConferenceRoomType.Meeting;
+            const isWebinarAnonymous = result.data?.type === ConferenceRoomType.Webinar && result.data?.joinType === JoinType.Anonymous;
+
+            if (result.success && (isMeet || isWebinarAnonymous)) {
               setMeetDetails(result.data);
               if (result.data.status === StatusType.Ended) {
-                setGateMessage("This meeting has already ended.");
+                setGateMessage("This session has already ended.");
                 setGateStatus(GateStatus.ERROR);
                 return;
               }

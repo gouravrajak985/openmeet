@@ -6,11 +6,12 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
-import { getUserMeets } from "@/server/services/meet/meet.services";
+import { getUserSessions } from "@/server/services/meet/meet.services";
 
 /**
  * GET /api/dashboard/meets
- * Returns list of meets created by the authenticated user
+ * Returns list of sessions (meets and webinars) created by the authenticated user
+ * Query: ?type=meet|webinar (optional, returns all if not specified)
  */
 async function listMeetsHandler(request: UserAuthenticatedRequest): Promise<Response> {
   try {
@@ -19,21 +20,26 @@ async function listMeetsHandler(request: UserAuthenticatedRequest): Promise<Resp
       return ApiResponse.failure("Unauthorized", 401);
     }
 
-    const meets = await getUserMeets(user._id.toString());
+    const typeParam = request.nextUrl.searchParams.get("type");
+    const type = typeParam === "meet" ? "meet" : typeParam === "webinar" ? "webinar" : undefined;
+
+    const sessions = await getUserSessions(user._id.toString(), type);
 
     // Transform to public format
-    const publicMeets = meets.map((meet) => ({
-      meetCode: meet.roomCode,
-      roomId: meet.roomId,
-      status: meet.status,
-      createdAt: meet.createdAt,
-      startedAt: meet.startedAt,
-      endedAt: meet.endedAt,
+    const publicSessions = sessions.map((session) => ({
+      meetCode: session.roomCode,
+      roomId: session.roomId,
+      type: session.type,
+      joinType: session.joinType,
+      status: session.status,
+      createdAt: session.createdAt,
+      startedAt: session.startedAt,
+      endedAt: session.endedAt,
     }));
 
-    return ApiResponse.success({ meets: publicMeets });
+    return ApiResponse.success({ meets: publicSessions });
   } catch (error) {
-    return ApiResponse.fromError(error, "Failed to fetch meets");
+    return ApiResponse.fromError(error, "Failed to fetch sessions");
   }
 }
 

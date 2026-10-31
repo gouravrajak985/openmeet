@@ -309,6 +309,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         setUsername(enteredName);
         setServerUrl(envUrl);
         setMeetingInfo(roomId, joinToken);
+        setGateStatus(GateStatus.READY);
         setHasEntered(true);
       } catch {
         setConnectionStatus(false, false, null);

@@ -15,6 +15,7 @@ import {
   Clock,
   Play,
   Radio,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Session } from "@/lib/auth";
@@ -87,6 +88,8 @@ export default function DashboardClient({ session }: DashboardClientProps) {
   const [meets, setMeets] = useState<MeetHistoryItem[]>([]);
   const [isLoadingMeets, setIsLoadingMeets] = useState(false);
   const [endingMeetId, setEndingMeetId] = useState<string | null>(null);
+  const [showWebinarModal, setShowWebinarModal] = useState(false);
+  const [selectedJoinType, setSelectedJoinType] = useState<"anonymous" | "registered">("anonymous");
 
   // Fetch user's meets
   const fetchMeets = useCallback(async () => {
@@ -133,7 +136,10 @@ export default function DashboardClient({ session }: DashboardClientProps) {
     }
   };
 
-  const handleCreateSession = async (type: "meet" | "webinar") => {
+  const handleCreateSession = async (
+    type: "meet" | "webinar",
+    joinType?: "anonymous" | "registered",
+  ) => {
     const isWebinar = type === "webinar";
     if (isWebinar) {
       setIsCreatingWebinar(true);
@@ -147,7 +153,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type,
-          joinType: isWebinar ? "anonymous" : undefined,
+          joinType: isWebinar ? joinType : undefined,
         }),
       });
 
@@ -158,6 +164,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
       }
 
       setCreatedMeet(data.data);
+      setShowWebinarModal(false);
       toast.success(`${isWebinar ? "Webinar" : "Meet"} created successfully!`);
       fetchMeets();
     } catch (error) {
@@ -169,6 +176,15 @@ export default function DashboardClient({ session }: DashboardClientProps) {
         setIsCreatingMeet(false);
       }
     }
+  };
+
+  const handleWebinarClick = () => {
+    setSelectedJoinType("anonymous");
+    setShowWebinarModal(true);
+  };
+
+  const handleCreateWebinar = () => {
+    handleCreateSession("webinar", selectedJoinType);
   };
 
   const copyToClipboard = async (text: string, field: string) => {
@@ -312,23 +328,100 @@ export default function DashboardClient({ session }: DashboardClientProps) {
           </button>
 
           <button
-            onClick={() => handleCreateSession("webinar")}
+            onClick={handleWebinarClick}
             disabled={isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1}
             className="inline-flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 bg-md-tertiary hover:opacity-90 text-md-on-tertiary rounded-full text-base sm:text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isCreatingWebinar ? (
-              <>
-                <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" />
-                Creating...
-              </>
-            ) : (
-              <>
-                <Radio className="w-4 h-4 sm:w-5 sm:h-5" />
-                Create Webinar
-              </>
-            )}
+            <Radio className="w-4 h-4 sm:w-5 sm:h-5" />
+            Create Webinar
           </button>
         </div>
+
+        {/* Webinar Creation Modal */}
+        {showWebinarModal && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6 max-w-md w-full animate-fade-in">
+              <h2 className="text-xl font-bold text-md-on-surface mb-2">Create Webinar</h2>
+              <p className="text-sm text-md-on-surface-variant mb-6">
+                Choose how participants will join your webinar
+              </p>
+
+              <div className="space-y-3 mb-6">
+                {/* Anonymous Option */}
+                <label
+                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                    selectedJoinType === "anonymous"
+                      ? "border-md-primary bg-md-primary/10"
+                      : "border-md-outline-variant hover:bg-md-surface-container-high"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="joinType"
+                    value="anonymous"
+                    checked={selectedJoinType === "anonymous"}
+                    onChange={() => setSelectedJoinType("anonymous")}
+                    className="mt-1 accent-md-primary"
+                  />
+                  <div>
+                    <div className="font-medium text-md-on-surface">Anonymous Join</div>
+                    <div className="text-sm text-md-on-surface-variant">
+                      Anyone with the link can join by entering their name. No registration
+                      required.
+                    </div>
+                  </div>
+                </label>
+
+                {/* Registered Option */}
+                <label
+                  className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
+                    selectedJoinType === "registered"
+                      ? "border-md-primary bg-md-primary/10"
+                      : "border-md-outline-variant hover:bg-md-surface-container-high"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="joinType"
+                    value="registered"
+                    checked={selectedJoinType === "registered"}
+                    onChange={() => setSelectedJoinType("registered")}
+                    className="mt-1 accent-md-primary"
+                  />
+                  <div>
+                    <div className="font-medium text-md-on-surface">Registration Required</div>
+                    <div className="text-sm text-md-on-surface-variant">
+                      Participants must sign in with Google and register. You approve who can join.
+                    </div>
+                  </div>
+                </label>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowWebinarModal(false)}
+                  className="flex-1 px-4 py-3 border border-md-outline-variant rounded-full text-md-on-surface font-medium hover:bg-md-surface-container-high transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleCreateWebinar}
+                  disabled={isCreatingWebinar}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 bg-md-tertiary text-md-on-tertiary rounded-full font-medium hover:opacity-90 transition-colors disabled:opacity-50"
+                >
+                  {isCreatingWebinar ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Creating...
+                    </>
+                  ) : (
+                    "Create Webinar"
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {(session.user.wallet?.coins ?? 0) < 1 && (
           <div className="text-center mb-8">
@@ -489,7 +582,10 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                           ) : (
                             <Video className="w-3 h-3" />
                           )}
-                          <span className="hidden xs:inline">{isWebinar ? "Webinar" : "Meet"}</span>
+                          <span className="hidden xs:inline">
+                            {isWebinar ? "Webinar" : "Meet"}
+                            {isWebinar && meet.joinType === "registered" && " (Registered)"}
+                          </span>
                         </div>
 
                         {/* Status Badge */}
@@ -530,6 +626,20 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                             <Copy className="w-4 h-4 text-md-on-surface-variant" />
                           )}
                         </button>
+
+                        {/* Manage Registrations (only for registered webinars) */}
+                        {isWebinar && meet.joinType === "registered" && meet.status !== "ended" && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              router.push(`/dashboard/webinar/${meet.roomId}/registrations`);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-medium bg-md-tertiary/20 text-md-tertiary rounded-lg hover:bg-md-tertiary/30 transition-colors"
+                          >
+                            <Users className="w-3 h-3" />
+                            <span className="hidden sm:inline">Manage</span>
+                          </button>
+                        )}
 
                         {/* End Meeting (only for active) */}
                         {meet.status === "active" && (

@@ -116,8 +116,17 @@ export async function GET(request: NextRequest) {
       .setExpirationTime("7d")
       .sign(secret);
 
-    // Redirect to dashboard with session cookie
-    const response = NextResponse.redirect(`${baseUrl}/dashboard`);
+    // Check for redirect URL from cookie and validate it
+    const redirectUrl = request.cookies.get("oauth_redirect")?.value;
+    let finalRedirect = `${baseUrl}/dashboard`;
+
+    // Only allow relative paths that start with / but not // (protocol-relative URLs)
+    if (redirectUrl && redirectUrl.startsWith("/") && !redirectUrl.startsWith("//")) {
+      finalRedirect = `${baseUrl}${redirectUrl}`;
+    }
+
+    // Redirect to the specified URL or dashboard with session cookie
+    const response = NextResponse.redirect(finalRedirect);
 
     response.cookies.set("session", sessionToken, {
       httpOnly: true,
@@ -127,8 +136,9 @@ export async function GET(request: NextRequest) {
       path: "/",
     });
 
-    // Clear OAuth state cookie
+    // Clear OAuth state and redirect cookies
     response.cookies.delete("oauth_state");
+    response.cookies.delete("oauth_redirect");
 
     return response;
   } catch (error) {

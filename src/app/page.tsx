@@ -1,6 +1,5 @@
 import { Video, Shield, Zap, LogIn } from "lucide-react";
 import { Metadata } from "next";
-import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Secure HD Video Meetings for Your Product",
@@ -53,14 +52,14 @@ export default function LandingPage() {
           </div>
         </div>
 
-        {/* Login Button */}
-        <Link
-          href="/dashboard"
+        {/* Login Button - goes directly to Google OAuth (use <a> for full page redirect) */}
+        <a
+          href="/api/v1/auth/google"
           className="inline-flex items-center gap-2 px-6 py-3 mb-10 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-base font-medium transition-colors"
         >
           <LogIn className="w-5 h-5" />
-          Sign in to Dashboard
-        </Link>
+          Sign in with Google
+        </a>
 
         {/* API notice */}
         <div className="px-6 py-4 rounded-2xl bg-md-surface-container border border-md-outline-variant/30 max-w-md">

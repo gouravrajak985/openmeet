@@ -7,7 +7,7 @@ import { useRoomConnection } from "@/hooks/media-server/useRoomConnection";
 import { initEmbedBridge, emitEmbedEvent } from "@/components/meet/embed-bridge";
 import PreJoinScreen from "@/components/meet/PreJoinScreen";
 import ConferenceRoom from "@/components/meet/ConferenceRoom";
-import { Loader2, Clock, RefreshCw, Lock, Lightbulb } from "lucide-react";
+import { Loader2, Clock, RefreshCw, Lock, Lightbulb, LogIn, UserPlus, XCircle } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { extractUserFromToken } from "@/lib/token-utils";
@@ -20,6 +20,11 @@ import {
   StatusType,
   ConferenceRoomType,
   JoinType,
+  RegistrationStatus,
+  checkAuthSession,
+  getWebinarRegistrationStatus,
+  registerForWebinar,
+  getWebinarToken,
 } from "./actions";
 interface MeetingPageClientProps {
   roomId: string;
@@ -34,6 +39,11 @@ export enum GateStatus {
   READY = "ready",
   ERROR = "error",
   MEET_JOIN = "meetJoin", // For meet type: user needs to enter name
+  // Registered webinar states
+  WEBINAR_AUTH_REQUIRED = "webinarAuthRequired", // User needs to login
+  WEBINAR_REGISTER = "webinarRegister", // User needs to register
+  WEBINAR_PENDING = "webinarPending", // Registration pending approval
+  WEBINAR_REJECTED = "webinarRejected", // Registration rejected
 }
 
 function GateScreen({
@@ -92,7 +102,6 @@ function GateScreen({
 }
 
 export default function MeetingPageClient({ roomId, token }: MeetingPageClientProps) {
-
   // Defining the meeting store and local state for managing the meeting page.
   const {
     username,
@@ -118,6 +127,17 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   const roomRef = useRef<Room | null>(null);
   const gateStatusRef = useRef<GateStatus>(GateStatus.VERIFYING);
   const wasConnectedRef = useRef(false);
+
+  // Registered webinar state
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    email: string;
+    name: string;
+    image?: string;
+  } | null>(null);
+  const [registrationName, setRegistrationName] = useState("");
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
 
   // Verifies the meeting token and updates the gate status accordingly.
   const verifyToken = useCallback(async () => {
@@ -233,7 +253,13 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
             const result = await res.json();
             // Allow joining for: meet type OR webinar with anonymous join
             const isMeet = result.data?.type === ConferenceRoomType.Meeting;
-            const isWebinarAnonymous = result.data?.type === ConferenceRoomType.Webinar && result.data?.joinType === JoinType.Anonymous;
+            const isWebinarAnonymous =
+              result.data?.type === ConferenceRoomType.Webinar &&
+              result.data?.joinType === JoinType.Anonymous;
+            const isWebinarRegistered =
+              result.data?.type === ConferenceRoomType.Webinar &&
+              (result.data?.joinType === JoinType.Registered ||
+                result.data?.requiresRegistration === true);
 
             if (result.success && (isMeet || isWebinarAnonymous)) {
               setMeetDetails(result.data);
@@ -243,6 +269,83 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                 return;
               }
               setGateStatus(GateStatus.MEET_JOIN);
+              return;
+            }
+
+            // Handle registered webinar
+            if (result.success && isWebinarRegistered) {
+              setMeetDetails(result.data);
+              if (result.data.status === StatusType.Ended) {
+                setGateMessage("This webinar has already ended.");
+                setGateStatus(GateStatus.ERROR);
+                return;
+              }
+
+              // Check if user is authenticated
+              const authResult = await checkAuthSession();
+              if (!authResult.authenticated) {
+                setGateStatus(GateStatus.WEBINAR_AUTH_REQUIRED);
+                return;
+              }
+
+              // User is authenticated - check registration status
+              setAuthUser(authResult.user!);
+              setRegistrationName(authResult.user!.name);
+
+              const regStatus = await getWebinarRegistrationStatus(roomId);
+              if (!regStatus.success) {
+                setGateMessage(regStatus.message || "Could not check registration status.");
+                setGateStatus(GateStatus.ERROR);
+                return;
+              }
+
+              // Check if user is host
+              if (regStatus.data?.isHost) {
+                // Host can get token directly
+                const tokenResult = await getWebinarToken(roomId);
+                if (tokenResult.success && tokenResult.data?.token) {
+                  setActiveToken(tokenResult.data.token);
+                  verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+                  const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                  setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                  return;
+                }
+              }
+
+              // Check registration status
+              if (!regStatus.data?.registered) {
+                setGateStatus(GateStatus.WEBINAR_REGISTER);
+                return;
+              }
+
+              const status = regStatus.data.registration?.status;
+              if (status === RegistrationStatus.Pending) {
+                setGateStatus(GateStatus.WEBINAR_PENDING);
+                return;
+              }
+
+              if (status === RegistrationStatus.Rejected) {
+                setGateStatus(GateStatus.WEBINAR_REJECTED);
+                return;
+              }
+
+              // Approved - get token
+              if (status === RegistrationStatus.Approved) {
+                const tokenResult = await getWebinarToken(roomId);
+                if (tokenResult.success && tokenResult.data?.token) {
+                  setActiveToken(tokenResult.data.token);
+                  verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+                  const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                  setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+                  return;
+                } else {
+                  setGateMessage(tokenResult.message || "Could not get access token.");
+                  setGateStatus(GateStatus.ERROR);
+                  return;
+                }
+              }
+
+              setGateStatus(GateStatus.WEBINAR_REGISTER);
               return;
             }
           }
@@ -323,6 +426,81 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
     },
     [roomId, setConnectionStatus, setMeetingInfo, setUsername],
   );
+
+  // Handle webinar registration
+  const handleWebinarRegister = useCallback(async () => {
+    if (!registrationName.trim()) {
+      toast.error("Please enter your name");
+      return;
+    }
+    setIsRegistering(true);
+    try {
+      const result = await registerForWebinar(roomId, registrationName.trim());
+      if (!result.success) {
+        toast.error(result.message || "Failed to register");
+        return;
+      }
+      if (result.data?.status === RegistrationStatus.Pending) {
+        setGateStatus(GateStatus.WEBINAR_PENDING);
+      } else if (result.data?.status === RegistrationStatus.Approved) {
+        // Rare case: auto-approved, get token
+        const tokenResult = await getWebinarToken(roomId);
+        if (tokenResult.success && tokenResult.data?.token) {
+          setActiveToken(tokenResult.data.token);
+          verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+          const isActive = tokenResult.data.meetStatus === StatusType.Active;
+          setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+        }
+      }
+      toast.success(result.message || "Registration submitted!");
+    } catch {
+      toast.error("Could not complete registration. Please try again.");
+    } finally {
+      setIsRegistering(false);
+    }
+  }, [roomId, registrationName]);
+
+  // Check registration status (for pending users to refresh)
+  const checkRegistrationStatus = useCallback(async () => {
+    setIsCheckingStatus(true);
+    try {
+      const regStatus = await getWebinarRegistrationStatus(roomId);
+      if (!regStatus.success) {
+        toast.error(regStatus.message || "Could not check status");
+        return;
+      }
+
+      const status = regStatus.data?.registration?.status;
+      if (status === RegistrationStatus.Approved) {
+        // Get token
+        const tokenResult = await getWebinarToken(roomId);
+        if (tokenResult.success && tokenResult.data?.token) {
+          setActiveToken(tokenResult.data.token);
+          verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+          const isActive = tokenResult.data.meetStatus === StatusType.Active;
+          setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+          toast.success("You've been approved! You can now join.");
+        }
+      } else if (status === RegistrationStatus.Rejected) {
+        setGateStatus(GateStatus.WEBINAR_REJECTED);
+      } else {
+        toast.info("Still waiting for host approval");
+      }
+    } catch {
+      toast.error("Could not check status. Please try again.");
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  }, [roomId]);
+
+  // Redirect to Google login for registered webinars
+  const handleWebinarLogin = useCallback(() => {
+    // Use relative path for redirect (security: prevents open redirect)
+    if (typeof window !== "undefined") {
+      const relativePath = window.location.pathname + window.location.hash;
+      window.location.href = `/api/v1/auth/google?redirect=${encodeURIComponent(relativePath)}`;
+    }
+  }, []);
 
   // Handle the user clicking the "Join" button to enter the meeting.
   const handleJoin = useCallback(async () => {
@@ -490,10 +668,6 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   }
 
   if (gateStatus === GateStatus.NO_ACCESS) {
-    console.log("[MeetPage] Rendering NO_ACCESS screen");
-    if (typeof window !== "undefined") {
-      alert("Showing NO_ACCESS! gateStatus: " + gateStatus);
-    }
     return (
       <GateScreen
         eyebrow="Invite only"
@@ -577,6 +751,123 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   // Meet type: participant joining without token - show prejoin with name entry
   if (gateStatus === GateStatus.MEET_JOIN) {
     return <PreJoinScreen roomId={roomId} onJoin={handleMeetJoin} allowNameEdit />;
+  }
+
+  // Registered webinar: requires authentication
+  if (gateStatus === GateStatus.WEBINAR_AUTH_REQUIRED) {
+    return (
+      <GateScreen
+        eyebrow="Sign in required"
+        icon={<LogIn className="w-11 h-11 short:w-6 short:h-6" />}
+        title="Welcome to the webinar"
+        description="This webinar requires you to sign in with your Google account before joining."
+      >
+        <button
+          type="button"
+          onClick={handleWebinarLogin}
+          className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer"
+        >
+          <LogIn className="w-5 h-5 short:w-4 short:h-4" />
+          Sign in with Google
+        </button>
+      </GateScreen>
+    );
+  }
+
+  // Registered webinar: needs to register
+  if (gateStatus === GateStatus.WEBINAR_REGISTER) {
+    return (
+      <GateScreen
+        eyebrow="Registration required"
+        icon={<UserPlus className="w-11 h-11 short:w-6 short:h-6" />}
+        title="Register for this webinar"
+        description="Please register below. The host will review your request and approve your access."
+      >
+        <div className="w-full space-y-4">
+          <div className="text-left">
+            <label className="text-sm text-md-on-surface-variant mb-1 block">Your Name</label>
+            <input
+              type="text"
+              value={registrationName}
+              onChange={(e) => setRegistrationName(e.target.value)}
+              placeholder="Enter your name"
+              className="w-full px-4 py-3 bg-md-surface-container border border-md-outline-variant rounded-lg text-md-on-surface placeholder:text-md-on-surface-variant/50 focus:outline-none focus:border-md-primary"
+            />
+          </div>
+          {authUser && (
+            <div className="text-left">
+              <label className="text-sm text-md-on-surface-variant mb-1 block">
+                Email (from your account)
+              </label>
+              <input
+                type="email"
+                value={authUser.email}
+                readOnly
+                className="w-full px-4 py-3 bg-md-surface-container-low border border-md-outline-variant rounded-lg text-md-on-surface-variant cursor-not-allowed"
+              />
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={handleWebinarRegister}
+            disabled={isRegistering || !registrationName.trim()}
+            className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer disabled:opacity-60 disabled:pointer-events-none"
+          >
+            {isRegistering && <Loader2 className="w-5 h-5 short:w-4 short:h-4 animate-spin" />}
+            {isRegistering ? "Registering..." : "Register"}
+          </button>
+        </div>
+      </GateScreen>
+    );
+  }
+
+  // Registered webinar: pending approval
+  if (gateStatus === GateStatus.WEBINAR_PENDING) {
+    return (
+      <GateScreen
+        eyebrow="Registration submitted"
+        icon={<Clock className="w-11 h-11 short:w-6 short:h-6" />}
+        title="Waiting for approval"
+        description="Your registration is pending. The host will review and approve your access shortly."
+      >
+        <button
+          type="button"
+          onClick={checkRegistrationStatus}
+          disabled={isCheckingStatus}
+          className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer disabled:opacity-60 disabled:pointer-events-none"
+        >
+          {isCheckingStatus ? (
+            <Loader2 className="w-5 h-5 short:w-4 short:h-4 animate-spin" />
+          ) : (
+            <RefreshCw className="w-5 h-5 short:w-4 short:h-4" />
+          )}
+          {isCheckingStatus ? "Checking..." : "Check status"}
+        </button>
+        <p className="text-sm text-md-on-surface-variant mt-2">
+          You can close this page and come back later. Your registration is saved.
+        </p>
+      </GateScreen>
+    );
+  }
+
+  // Registered webinar: rejected
+  if (gateStatus === GateStatus.WEBINAR_REJECTED) {
+    return (
+      <GateScreen
+        eyebrow="Access denied"
+        tone="error"
+        icon={<XCircle className="w-11 h-11 short:w-6 short:h-6" />}
+        title="Registration not approved"
+        description="Unfortunately, the host did not approve your registration for this webinar."
+      >
+        <Link
+          href="/"
+          className="btn-press md-state-layer inline-flex items-center justify-center rounded-md-full border border-md-outline px-7 py-3 short:px-5 short:py-2 text-sm short:text-xs font-medium text-md-primary"
+        >
+          Go back home
+        </Link>
+      </GateScreen>
+    );
   }
 
   if (hasEntered) {

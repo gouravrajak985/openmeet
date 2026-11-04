@@ -13,6 +13,7 @@ interface PublicMeetDetails {
   roomCode: string;
   status: StatusType;
   type: string;
+  joinType?: string | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;

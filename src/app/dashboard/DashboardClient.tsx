@@ -248,8 +248,8 @@ export default function DashboardClient({ session }: DashboardClientProps) {
   return (
     <div className="min-h-screen bg-md-surface">
       {/* Header */}
-      <header className="border-b border-md-outline-variant">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
+      <header className="sticky top-0 z-30 border-b border-md-outline-variant bg-md-surface/90 backdrop-blur">
+        <div className="w-full px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-md-primary flex items-center justify-center">
               <Video className="w-4 h-4 sm:w-5 sm:h-5 text-md-on-primary" />

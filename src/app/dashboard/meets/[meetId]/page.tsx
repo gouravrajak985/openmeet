@@ -1,8 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Video, ArrowLeft, Copy, CheckCircle, Loader2, Square, Clock, Play, ExternalLink, Radio } from "lucide-react";
+import {
+  Video,
+  ArrowLeft,
+  Copy,
+  CheckCircle,
+  Loader2,
+  Square,
+  Clock,
+  Play,
+  ExternalLink,
+  Radio,
+  Users,
+  Link2,
+  CalendarClock,
+  Settings2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 interface MeetDetails {
@@ -20,13 +36,48 @@ interface MeetDetails {
 
 const statusConfig = {
   scheduled: { label: "Scheduled", color: "bg-yellow-500/20 text-yellow-400", icon: Clock },
-  active: { label: "Active", color: "bg-green-500/20 text-green-400", icon: Play },
-  ended: { label: "Ended", color: "bg-md-outline-variant/30 text-md-on-surface-variant", icon: Square },
+  active: { label: "Live", color: "bg-green-500/20 text-green-400", icon: Play },
+  ended: {
+    label: "Ended",
+    color: "bg-md-outline-variant/30 text-md-on-surface-variant",
+    icon: Square,
+  },
 };
 
 function formatDateTime(dateString: string | null): string {
   if (!dateString) return "—";
-  return new Date(dateString).toLocaleString();
+  return new Date(dateString).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function formatDuration(start: string | null, end: string | null): string {
+  if (!start) return "—";
+  const ms = (end ? new Date(end).getTime() : Date.now()) - new Date(start).getTime();
+  const mins = Math.max(0, Math.round(ms / 60000));
+  if (mins < 60) return `${mins} min`;
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+function Card({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: typeof Video;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-5">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-md-on-surface mb-4">
+        <Icon className="w-4 h-4 text-md-on-surface-variant" />
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
 }
 
 export default function MeetDetailPage() {
@@ -80,7 +131,9 @@ export default function MeetDetailPage() {
 
       if (data.success) {
         toast.success("Meet ended successfully");
-        setMeet((prev) => prev ? { ...prev, status: "ended" } : null);
+        setMeet((prev) =>
+          prev ? { ...prev, status: "ended", endedAt: new Date().toISOString() } : null,
+        );
       } else {
         throw new Error(data.message || "Failed to end meet");
       }
@@ -113,146 +166,245 @@ export default function MeetDetailPage() {
     );
   }
 
-  const StatusIcon = statusConfig[meet.status].icon;
+  const status = statusConfig[meet.status];
+  const StatusIcon = status.icon;
   const isWebinar = meet.type === "webinar";
+  const isRegistered = isWebinar && meet.joinType === "registered";
   const TypeIcon = isWebinar ? Radio : Video;
+  const typeLabel = isWebinar ? "Webinar" : "Meet";
+
+  const linkRows = [
+    {
+      key: "startUrl",
+      label: "Host start link",
+      hint: "Opens the room with host controls. Keep this private.",
+      value: meet.startUrl,
+      openable: true,
+    },
+    {
+      key: "joinUrl",
+      label: "Participant join link",
+      hint: isRegistered
+        ? "Participants sign in with Google, register, and wait for your approval."
+        : "Anyone with this link can join by entering their name.",
+      value: meet.joinUrl,
+      openable: false,
+    },
+  ];
+
+  const timeline = [
+    { label: "Created", value: meet.createdAt, done: true },
+    { label: "Started", value: meet.startedAt, done: Boolean(meet.startedAt) },
+    { label: "Ended", value: meet.endedAt, done: Boolean(meet.endedAt) },
+  ];
 
   return (
     <div className="min-h-screen bg-md-surface">
-      {/* Header */}
-      <header className="border-b border-md-outline-variant">
-        <div className="max-w-4xl mx-auto px-6 py-4 flex items-center gap-4">
-          <button
-            onClick={() => router.push("/dashboard")}
-            className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5 text-md-on-surface-variant" />
-          </button>
-          <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isWebinar ? "bg-md-tertiary" : "bg-md-primary"}`}>
-              <TypeIcon className={`w-5 h-5 ${isWebinar ? "text-md-on-tertiary" : "text-md-on-primary"}`} />
-            </div>
-            <span className="text-xl font-bold text-md-on-surface">{isWebinar ? "Webinar" : "Meet"} Details</span>
-          </div>
-        </div>
-      </header>
-
-      {/* Content */}
-      <main className="max-w-4xl mx-auto px-6 py-10">
-        <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6">
-          {/* Type, Status & Code */}
-          <div className="flex items-center gap-4 mb-6 flex-wrap">
-            {/* Type Badge */}
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium ${isWebinar ? "bg-md-tertiary/20 text-md-tertiary" : "bg-md-primary/20 text-md-primary"}`}>
-              <TypeIcon className="w-4 h-4" />
-              {isWebinar ? "Webinar" : "Meet"}
-              {meet.joinType && <span className="opacity-70">({meet.joinType})</span>}
-            </div>
-            {/* Status Badge */}
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${statusConfig[meet.status].color}`}>
-              <StatusIcon className="w-4 h-4" />
-              {statusConfig[meet.status].label}
-            </div>
-            <code className="font-mono text-lg text-md-on-surface">{meet.meetCode}</code>
-          </div>
-
-          {/* URLs */}
-          <div className="space-y-4">
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                Start URL (Host)
-              </label>
-              <div className="flex items-center gap-2 mt-1">
-                <input
-                  type="text"
-                  readOnly
-                  value={meet.startUrl}
-                  className="flex-1 px-3 py-2 bg-md-surface-container-low rounded-lg text-md-on-surface text-sm"
-                />
-                <button
-                  onClick={() => copyToClipboard(meet.startUrl, "startUrl")}
-                  className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-                >
-                  {copiedField === "startUrl" ? (
-                    <CheckCircle className="w-4 h-4 text-md-primary" />
-                  ) : (
-                    <Copy className="w-4 h-4 text-md-on-surface-variant" />
-                  )}
-                </button>
-                <a
-                  href={meet.startUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-                >
-                  <ExternalLink className="w-4 h-4 text-md-on-surface-variant" />
-                </a>
+      {/* Header — back + logo flush left, actions flush right */}
+      <header className="sticky top-0 z-30 border-b border-md-outline-variant bg-md-surface/90 backdrop-blur">
+        <div className="w-full px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              onClick={() => router.push("/dashboard")}
+              className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+              aria-label="Back to dashboard"
+            >
+              <ArrowLeft className="w-5 h-5 text-md-on-surface-variant" />
+            </button>
+            <Link href="/dashboard" className="flex items-center gap-2 sm:gap-3">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-md-primary flex items-center justify-center">
+                <Video className="w-4 h-4 sm:w-5 sm:h-5 text-md-on-primary" />
               </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                Join URL (Participants)
-              </label>
-              <div className="flex items-center gap-2 mt-1">
-                <input
-                  type="text"
-                  readOnly
-                  value={meet.joinUrl}
-                  className="flex-1 px-3 py-2 bg-md-surface-container-low rounded-lg text-md-on-surface text-sm"
-                />
-                <button
-                  onClick={() => copyToClipboard(meet.joinUrl, "joinUrl")}
-                  className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-                >
-                  {copiedField === "joinUrl" ? (
-                    <CheckCircle className="w-4 h-4 text-md-primary" />
-                  ) : (
-                    <Copy className="w-4 h-4 text-md-on-surface-variant" />
-                  )}
-                </button>
-              </div>
-            </div>
+              <span className="text-lg sm:text-xl font-bold text-md-on-surface hidden sm:inline">
+                Shery<span className="text-md-primary">Meet</span>
+              </span>
+            </Link>
           </div>
 
-          {/* Timestamps */}
-          <div className="grid grid-cols-3 gap-4 mt-6 pt-6 border-t border-md-outline-variant">
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                Created
-              </label>
-              <p className="text-sm text-md-on-surface mt-1">{formatDateTime(meet.createdAt)}</p>
-            </div>
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                Started
-              </label>
-              <p className="text-sm text-md-on-surface mt-1">{formatDateTime(meet.startedAt)}</p>
-            </div>
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                Ended
-              </label>
-              <p className="text-sm text-md-on-surface mt-1">{formatDateTime(meet.endedAt)}</p>
-            </div>
-          </div>
-
-          {/* Actions */}
-          {meet.status === "active" && (
-            <div className="mt-6 pt-6 border-t border-md-outline-variant">
+          <div className="flex items-center gap-2 shrink-0">
+            {meet.status === "active" && (
               <button
                 onClick={handleEndMeet}
                 disabled={isEnding}
-                className="px-4 py-2 bg-md-error-container text-md-on-error-container rounded-lg hover:opacity-80 transition-opacity disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium bg-md-error-container text-md-on-error-container rounded-full hover:opacity-80 transition-opacity disabled:opacity-50"
               >
                 {isEnding ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  "End Meeting"
+                  <Square className="w-4 h-4" />
                 )}
+                <span className="hidden sm:inline">End {typeLabel}</span>
               </button>
+            )}
+            {meet.status !== "ended" && (
+              <a
+                href={meet.startUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full transition-colors"
+              >
+                <Play className="w-4 h-4" />
+                {meet.status === "active" ? "Rejoin" : "Start"}
+              </a>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
+        {/* Summary banner */}
+        <section className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div
+            className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 ${
+              isWebinar ? "bg-md-tertiary" : "bg-md-primary"
+            }`}
+          >
+            <TypeIcon
+              className={`w-6 h-6 sm:w-7 sm:h-7 ${isWebinar ? "text-md-on-tertiary" : "text-md-on-primary"}`}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${status.color}`}
+              >
+                <StatusIcon className="w-3 h-3" />
+                {status.label}
+              </span>
+              <span className="text-xs text-md-on-surface-variant">
+                {typeLabel}
+                {isWebinar && ` · ${isRegistered ? "Registration required" : "Anonymous join"}`}
+              </span>
             </div>
-          )}
+            <button
+              onClick={() => copyToClipboard(meet.meetCode, "meetCode")}
+              className="group inline-flex items-center gap-2 max-w-full"
+              title="Copy meet code"
+            >
+              <code className="font-mono text-xl sm:text-2xl font-semibold text-md-on-surface truncate">
+                {meet.meetCode}
+              </code>
+              {copiedField === "meetCode" ? (
+                <CheckCircle className="w-4 h-4 text-md-primary shrink-0" />
+              ) : (
+                <Copy className="w-4 h-4 text-md-on-surface-variant opacity-60 group-hover:opacity-100 shrink-0" />
+              )}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:gap-6 text-left sm:text-right">
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-md-on-surface-variant">
+                Created
+              </p>
+              <p className="text-sm text-md-on-surface">{formatDateTime(meet.createdAt)}</p>
+            </div>
+            <div>
+              <p className="text-[11px] uppercase tracking-wider text-md-on-surface-variant">
+                Duration
+              </p>
+              <p className="text-sm text-md-on-surface">
+                {formatDuration(meet.startedAt, meet.endedAt)}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div className="grid gap-5 lg:grid-cols-3">
+          {/* Links */}
+          <div className="lg:col-span-2">
+            <Card icon={Link2} title="Links">
+              <div className="space-y-5">
+                {linkRows.map((row) => (
+                  <div key={row.key}>
+                    <p className="text-xs font-semibold text-md-on-surface mb-1.5">{row.label}</p>
+                    <div className="flex items-center gap-1.5 rounded-xl bg-md-surface-container-low border border-md-outline-variant/50 pl-3 pr-1 py-1">
+                      <input
+                        type="text"
+                        readOnly
+                        value={row.value}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="flex-1 min-w-0 bg-transparent text-sm text-md-on-surface truncate focus:outline-none"
+                      />
+                      <button
+                        onClick={() => copyToClipboard(row.value, row.key)}
+                        className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
+                        title="Copy link"
+                      >
+                        {copiedField === row.key ? (
+                          <CheckCircle className="w-4 h-4 text-md-primary" />
+                        ) : (
+                          <Copy className="w-4 h-4 text-md-on-surface-variant" />
+                        )}
+                      </button>
+                      {row.openable && (
+                        <a
+                          href={row.value}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
+                          title="Open in new tab"
+                        >
+                          <ExternalLink className="w-4 h-4 text-md-on-surface-variant" />
+                        </a>
+                      )}
+                    </div>
+                    <p className="text-xs text-md-on-surface-variant mt-1.5">{row.hint}</p>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+
+          {/* Right column */}
+          <div className="space-y-5">
+            <Card icon={CalendarClock} title="Timeline">
+              <ol className="relative ml-1.5 border-l border-md-outline-variant">
+                {timeline.map((step) => (
+                  <li key={step.label} className="pl-4 pb-4 last:pb-0 relative">
+                    <span
+                      className={`absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full ${
+                        step.done ? "bg-md-primary" : "bg-md-outline-variant"
+                      }`}
+                    />
+                    <p className="text-xs text-md-on-surface-variant">{step.label}</p>
+                    <p className="text-sm text-md-on-surface">{formatDateTime(step.value)}</p>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+
+            <Card icon={Settings2} title="Settings">
+              <dl className="space-y-2.5 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-md-on-surface-variant">Type</dt>
+                  <dd className="text-md-on-surface">{typeLabel}</dd>
+                </div>
+                {isWebinar && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-md-on-surface-variant">Join</dt>
+                    <dd className="text-md-on-surface">
+                      {isRegistered ? "Registration required" : "Anonymous"}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3">
+                  <dt className="text-md-on-surface-variant shrink-0">Room ID</dt>
+                  <dd className="text-md-on-surface font-mono text-xs truncate" title={meet.roomId}>
+                    {meet.roomId}
+                  </dd>
+                </div>
+              </dl>
+              {isRegistered && meet.status !== "ended" && (
+                <Link
+                  href={`/dashboard/webinar/${meet.roomId}/registrations`}
+                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium bg-md-tertiary/20 text-md-tertiary rounded-full hover:bg-md-tertiary/30 transition-colors"
+                >
+                  <Users className="w-4 h-4" />
+                  Manage registrations
+                </Link>
+              )}
+            </Card>
+          </div>
         </div>
       </main>
     </div>

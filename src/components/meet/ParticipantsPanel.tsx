@@ -2,26 +2,26 @@
 
 import React, { useMemo, useState } from "react";
 import ParticipantModerationControls from "./ParticipantModerationControls";
+import WebinarRequestsSection from "./WebinarRequestsSection";
 import {
   X,
   Users,
-  Mic,
   MicOff,
-  Video,
+  Mic,
   VideoOff,
-  SignalHigh,
-  SignalMedium,
   SignalLow,
   Hand,
   Crown,
   Shield,
   Search,
+  ChevronDown,
 } from "lucide-react";
 import { Room, Participant } from "livekit-client";
 import { useParticipants } from "@/hooks/media-server/useParticipants";
 import { useConnectionQuality } from "@/hooks/media-server/useConnectionQuality";
 import { useMeetingStore } from "@/store/useMeetingStore";
-import { getParticipantRoleLabel, isCoHostOrAbove, isHostRole } from "./participant-permissions";
+import { ParticipantRole } from "@/types/roles";
+import { getParticipantRole, isCoHostOrAbove, isHostRole } from "./participant-permissions";
 import { getAvatarUrl } from "@/lib/avatar";
 
 interface ParticipantsPanelProps {
@@ -29,6 +29,8 @@ interface ParticipantsPanelProps {
   onClose: () => void;
   isFullScreen?: boolean;
 }
+
+type GroupKey = "hosts" | "panelists" | "attendees";
 
 export default function ParticipantsPanel({
   room,
@@ -38,40 +40,119 @@ export default function ParticipantsPanel({
   const { localParticipant, remoteParticipants } = useParticipants(room);
   const qualities = useConnectionQuality(room);
   const raisedHands = useMeetingStore((state) => state.raisedHands);
+  const meetDetails = useMeetingStore((state) => state.meetDetails);
   const raisedHandsSet = useMemo(() => new Set(raisedHands), [raisedHands]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<GroupKey, boolean>>({
+    hosts: false,
+    panelists: false,
+    attendees: false,
+  });
 
   if (!isCoHostOrAbove(localParticipant)) return null;
 
-  const allParticipants = [...(localParticipant ? [localParticipant] : []), ...remoteParticipants];
+  const isWebinar = meetDetails?.type === "webinar";
+  const showRequests =
+    isWebinar && meetDetails?.joinType === "registered" && isHostRole(localParticipant);
 
-  const filteredParticipants = searchQuery.trim()
-    ? allParticipants.filter((p) => {
-        const name = (p.name || p.identity || "").toLowerCase();
-        return name.includes(searchQuery.toLowerCase().trim());
-      })
+  const allParticipants = [...(localParticipant ? [localParticipant] : []), ...remoteParticipants];
+  const query = searchQuery.toLowerCase().trim();
+  const filtered = query
+    ? allParticipants.filter((p) => (p.name || p.identity || "").toLowerCase().includes(query))
     : allParticipants;
 
-  const renderQuality = (participant: Participant) => {
-    const quality = qualities[participant.identity] || participant.connectionQuality;
-    const size = "w-3 h-3";
-    if (quality === "excellent" || quality === "good") {
-      return <SignalHigh className={`${size} text-md-tertiary`} />;
-    }
-    if (quality === "poor") {
-      return <SignalLow className={`${size} text-md-error`} />;
-    }
-    return <SignalMedium className={`${size} text-yellow-500`} />;
-  };
+  // Raised hands first, then you, then alphabetical.
+  const sortParticipants = (list: Participant[]) =>
+    [...list].sort((a, b) => {
+      const handDiff =
+        Number(raisedHandsSet.has(b.identity)) - Number(raisedHandsSet.has(a.identity));
+      if (handDiff) return handDiff;
+      const localDiff =
+        Number(b.identity === room.localParticipant.identity) -
+        Number(a.identity === room.localParticipant.identity);
+      if (localDiff) return localDiff;
+      return (a.name || a.identity).localeCompare(b.name || b.identity);
+    });
 
-  const getRoleIcon = (participant: Participant) => {
-    if (isHostRole(participant)) {
-      return <Crown className="w-3 h-3 text-yellow-500" />;
-    }
-    if (isCoHostOrAbove(participant) && !isHostRole(participant)) {
-      return <Shield className="w-3 h-3 text-md-primary" />;
-    }
-    return null;
+  const hosts = sortParticipants(filtered.filter((p) => isCoHostOrAbove(p))).sort(
+    (a, b) => Number(isHostRole(b)) - Number(isHostRole(a)),
+  );
+  const panelists = isWebinar
+    ? sortParticipants(filtered.filter((p) => getParticipantRole(p) === ParticipantRole.PANELIST))
+    : [];
+  const attendees = sortParticipants(
+    filtered.filter(
+      (p) =>
+        !isCoHostOrAbove(p) && !(isWebinar && getParticipantRole(p) === ParticipantRole.PANELIST),
+    ),
+  );
+
+  const groups: { key: GroupKey; label: string; members: Participant[] }[] = [
+    { key: "hosts", label: "Host & co-hosts", members: hosts },
+    ...(isWebinar ? [{ key: "panelists" as const, label: "Panelists", members: panelists }] : []),
+    { key: "attendees", label: isWebinar ? "Attendees" : "Participants", members: attendees },
+  ];
+
+  const renderRow = (p: Participant) => {
+    const isLocal = p.identity === room.localParticipant.identity;
+    const isMuted = !p.isMicrophoneEnabled;
+    const isCamOff = !p.isCameraEnabled;
+    const hasHandRaised = raisedHandsSet.has(p.identity);
+    const quality = qualities[p.identity] || p.connectionQuality;
+    const isPoor = quality === "poor";
+    const host = isHostRole(p);
+    const coHost = !host && isCoHostOrAbove(p);
+
+    return (
+      <div
+        key={p.identity}
+        className={`group flex items-center gap-2.5 px-2 py-1.5 rounded-lg transition-colors ${
+          hasHandRaised ? "bg-md-primary/5" : "hover:bg-md-surface-variant/40"
+        }`}
+      >
+        <div className="relative flex-shrink-0">
+          <img
+            src={getAvatarUrl(p.name, p.identity)}
+            alt=""
+            className={`w-7 h-7 rounded-full ${isLocal ? "ring-2 ring-md-primary" : ""}`}
+          />
+          {hasHandRaised && (
+            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-md-primary flex items-center justify-center">
+              <Hand className="w-2 h-2 text-md-on-primary" />
+            </span>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1 flex items-center gap-1">
+          <span className="text-[13px] text-md-on-surface truncate">{p.name || p.identity}</span>
+          {isLocal && (
+            <span className="flex-shrink-0 text-[10px] text-md-on-surface-variant">(You)</span>
+          )}
+          {host && <Crown className="w-3 h-3 flex-shrink-0 text-yellow-500" aria-label="Host" />}
+          {coHost && (
+            <Shield className="w-3 h-3 flex-shrink-0 text-md-primary" aria-label="Co-host" />
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-shrink-0 text-md-on-surface-variant">
+          {isPoor && (
+            <SignalLow className="w-3.5 h-3.5 text-md-error" aria-label="Poor connection" />
+          )}
+          {isCamOff && <VideoOff className="w-3.5 h-3.5 text-md-error" aria-label="Camera off" />}
+          {isMuted ? (
+            <MicOff className="w-3.5 h-3.5 text-md-error" aria-label="Muted" />
+          ) : (
+            <Mic className="w-3.5 h-3.5 text-md-tertiary" aria-label="Unmuted" />
+          )}
+        </div>
+
+        {isLocal ? (
+          <span className="w-7 flex-shrink-0" />
+        ) : (
+          <ParticipantModerationControls room={room} participant={p} />
+        )}
+      </div>
+    );
   };
 
   return (
@@ -88,7 +169,7 @@ export default function ParticipantsPanel({
             <div>
               <h4 className="font-semibold text-md-on-surface text-sm">Participants</h4>
               <p className="text-[10px] text-md-on-surface-variant">
-                {allParticipants.length} in this meeting
+                {allParticipants.length} in this {isWebinar ? "webinar" : "meeting"}
               </p>
             </div>
           </div>
@@ -99,7 +180,6 @@ export default function ParticipantsPanel({
             <X className="w-4 h-4" />
           </button>
         </div>
-        {/* Search Bar */}
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-md-on-surface-variant" />
           <input
@@ -112,101 +192,48 @@ export default function ParticipantsPanel({
         </div>
       </div>
 
-      {/* List */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2 scrollbar-hidden">
-        {filteredParticipants.length === 0 && searchQuery.trim() && (
+      {/* Grouped list */}
+      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-2 scrollbar-hidden">
+        {showRequests && meetDetails && (
+          <WebinarRequestsSection webinarId={meetDetails.roomId} searchQuery={searchQuery} />
+        )}
+
+        {query && filtered.length === 0 && (
           <div className="text-center py-6 text-md-on-surface-variant text-xs">
             No participants found matching &ldquo;{searchQuery}&rdquo;
           </div>
         )}
-        {filteredParticipants.map((p) => {
-          const isLocal = p.identity === room.localParticipant.identity;
-          const isMuted = !p.isMicrophoneEnabled;
-          const isCamOff = !p.isCameraEnabled;
-          const hasHandRaised = raisedHandsSet.has(p.identity);
-          const roleIcon = getRoleIcon(p);
 
+        {groups.map(({ key, label, members }) => {
+          if (members.length === 0 && (query || key !== "attendees")) return null;
+          const isCollapsed = collapsed[key];
           return (
-            <div
-              key={p.identity}
-              className={`p-3 rounded-xl transition-colors ${
-                hasHandRaised
-                  ? "bg-md-primary/5 border border-md-primary/20"
-                  : "bg-md-surface-container border border-md-outline-variant/30 hover:border-md-outline-variant/60"
-              }`}
-            >
-              {/* Main row: Avatar + Name */}
-              <div className="flex items-center gap-3">
-                {/* Avatar */}
-                <div className="relative flex-shrink-0">
-                  <img
-                    src={getAvatarUrl(p.name, p.identity)}
-                    alt={p.name || p.identity || "Participant"}
-                    className={`w-10 h-10 rounded-full ${isLocal ? "ring-2 ring-md-primary" : ""}`}
-                  />
-                  {hasHandRaised && (
-                    <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-md-primary flex items-center justify-center animate-bounce">
-                      <Hand className="w-2.5 h-2.5 text-md-on-primary" />
-                    </div>
+            <section key={key}>
+              <button
+                type="button"
+                onClick={() => setCollapsed((c) => ({ ...c, [key]: !c[key] }))}
+                className="w-full flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-md-on-surface-variant hover:text-md-on-surface"
+              >
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${isCollapsed ? "-rotate-90" : ""}`}
+                />
+                {label}
+                <span className="ml-auto min-w-5 px-1.5 rounded-full text-[10px] leading-5 text-center bg-md-surface-variant text-md-on-surface-variant">
+                  {members.length}
+                </span>
+              </button>
+              {!isCollapsed && (
+                <div className="mt-0.5">
+                  {members.length === 0 ? (
+                    <p className="px-2 py-2 text-[11px] text-md-on-surface-variant">
+                      No one here yet
+                    </p>
+                  ) : (
+                    members.map(renderRow)
                   )}
                 </div>
-
-                {/* Name & Role */}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-sm font-medium text-md-on-surface truncate max-w-[140px]">
-                      {p.name || p.identity}
-                    </span>
-                    {isLocal && (
-                      <span className="text-[9px] font-semibold text-md-primary bg-md-primary/10 px-1.5 py-0.5 rounded">
-                        You
-                      </span>
-                    )}
-                    {roleIcon}
-                  </div>
-                  <span className="text-[10px] text-md-on-surface-variant">
-                    {getParticipantRoleLabel(p)}
-                  </span>
-                </div>
-
-                {/* Connection Quality - always visible */}
-                <div className="flex-shrink-0">{renderQuality(p)}</div>
-              </div>
-
-              {/* Status & Actions row */}
-              <div className="flex items-center justify-between mt-2.5 pt-2.5 border-t border-md-outline-variant/20">
-                {/* Media Status */}
-                <div className="flex items-center gap-1.5">
-                  <div
-                    className={`w-6 h-6 rounded-md flex items-center justify-center ${
-                      isMuted
-                        ? "bg-md-error/10 text-md-error"
-                        : "bg-md-tertiary/10 text-md-tertiary"
-                    }`}
-                    title={isMuted ? "Muted" : "Unmuted"}
-                  >
-                    {isMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                  </div>
-                  <div
-                    className={`w-6 h-6 rounded-md flex items-center justify-center ${
-                      isCamOff
-                        ? "bg-md-error/10 text-md-error"
-                        : "bg-md-tertiary/10 text-md-tertiary"
-                    }`}
-                    title={isCamOff ? "Camera Off" : "Camera On"}
-                  >
-                    {isCamOff ? (
-                      <VideoOff className="w-3.5 h-3.5" />
-                    ) : (
-                      <Video className="w-3.5 h-3.5" />
-                    )}
-                  </div>
-                </div>
-
-                {/* Moderation Controls */}
-                <ParticipantModerationControls room={room} participant={p} />
-              </div>
-            </div>
+              )}
+            </section>
           );
         })}
       </div>

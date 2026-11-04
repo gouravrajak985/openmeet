@@ -1,4 +1,5 @@
 import { getStore } from "../../utils/store";
+import { config } from "../../utils/config";
 
 export class RateLimitService {
   /**
@@ -58,7 +59,10 @@ export class RateLimitService {
    */
   static async checkIpRateLimit(
     ip: string,
-    limits: { perMinute: number; burstPer10s: number } = { perMinute: 60, burstPer10s: 15 },
+    limits: { perMinute: number; burstPer10s: number } = {
+      perMinute: config.IP_RATE_LIMIT_PER_MINUTE,
+      burstPer10s: config.IP_RATE_LIMIT_BURST_PER_10S,
+    },
   ): Promise<{ allowed: boolean; reset?: number }> {
     const store = getStore();
 

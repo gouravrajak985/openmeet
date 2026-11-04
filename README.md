@@ -52,7 +52,8 @@ flowchart LR
     S3[(Amazon S3)]
     Transcribe[AWS Transcribe]
 
-    Browser <-->|HTTPS and signed API requests| App
+    Browser <-->|HTTPS and signed API requests| ALB[Load balancer<br/>optional, asg.sh]
+    ALB <--> App
     Browser <-->|WebRTC and data channels| LK
     App <--> Mongo
     App <--> Redis
@@ -63,14 +64,14 @@ flowchart LR
 
 ### Technology
 
-| Area                                | Technology                                     |
-| ----------------------------------- | ---------------------------------------------- |
-| Web application                     | Next.js 16, React 19, TypeScript, Tailwind CSS |
-| Real-time media                     | LiveKit client and server SDKs                 |
-| Application data                    | MongoDB with Mongoose                          |
-| Rate limiting and replay protection | Redis                                          |
-| Transcription and recording storage | AWS Transcribe and Amazon S3                   |
-| Deployment                          | Docker, EC2, ECR, Secrets Manager, Caddy       |
+| Area                                | Technology                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| Web application                     | Next.js 16, React 19, TypeScript, Tailwind CSS                                                |
+| Real-time media                     | LiveKit client and server SDKs                                                                |
+| Application data                    | MongoDB with Mongoose                                                                         |
+| Rate limiting and replay protection | Redis                                                                                         |
+| Transcription and recording storage | AWS Transcribe and Amazon S3                                                                  |
+| Deployment                          | Docker, EC2, ECR, Secrets Manager, Caddy (single server) or ALB + Auto Scaling + ACM (scaled) |
 
 ## Choose a deployment
 
@@ -96,13 +97,15 @@ flowchart LR
 - [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), authenticated with `aws configure` or an IAM role
 - `jq`
 - Docker for building and pushing the application image
-- An existing VPC, with a `Name` tag, containing at least one subnet that can assign/reach public IPs
+- An existing VPC, with a `Name` tag:
+  - **Single server (`sm.sh`):** at least one subnet that can assign/reach public IPs
+  - **Scaled (`asg.sh`):** at least 2 **public** subnets (default route to an internet gateway) and 2 **private** subnets (default route to a NAT gateway), in different Availability Zones
 - Control of the DNS zones used by the LiveKit and SheryMeet domains
 - An externally reachable MongoDB deployment, such as MongoDB Atlas, for the full AWS setup
 - An existing S3 bucket and AWS credentials with the permissions required by recording/transcription features
 
 > [!IMPORTANT]
-> The included scripts create EC2 instances, security groups, an ECR repository, an IAM role/profile, and a Secrets Manager secret. They do **not** create the VPC, subnet, DNS records, MongoDB deployment, or S3 bucket.
+> The included scripts create EC2 instances, security groups, an ECR repository, an IAM role/profile, a Secrets Manager secret and, with `asg.sh`, a load balancer, Auto Scaling group and ACM certificate. They do **not** create the VPC, subnets, NAT gateway, DNS records, MongoDB deployment, or S3 bucket.
 
 ## Run SheryMeet locally
 
@@ -178,18 +181,21 @@ The command prints the client secret once. Store it securely and use it to sign 
 
 All AWS scripts live in [`.deployinfra/aws`](./.deployinfra/aws). Run them from the repository root.
 
-| Script       | Purpose                                                                      |
-| ------------ | ---------------------------------------------------------------------------- |
-| `csg.sh`     | Creates the LiveKit, Redis, and SheryMeet security groups                    |
-| `rd.sh`      | Creates a Redis 7 EC2 instance with password authentication                  |
-| `lk.sh`      | Creates a LiveKit EC2 instance with Ingress, Egress, and Caddy               |
-| `aws.ecr.sh` | Builds the SheryMeet image, creates the ECR repository, and pushes the image |
-| `secrets.sh` | Copies the application `.env` into AWS Secrets Manager                       |
-| `sm.sh`      | Creates the SheryMeet EC2 instance and runs the image behind Caddy           |
-| `destroy.sh` | Removes the EC2/security-group infrastructure created by the scripts         |
+| Script       | Purpose                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| `csg.sh`     | Creates the LiveKit, Redis, and SheryMeet security groups                                            |
+| `rd.sh`      | Creates a Redis 7 EC2 instance with password authentication                                          |
+| `lk.sh`      | Creates a LiveKit EC2 instance with Ingress, Egress, and Caddy                                       |
+| `aws.ecr.sh` | Builds the SheryMeet image, creates the ECR repository, and pushes the image                         |
+| `secrets.sh` | Copies the application `.env` into AWS Secrets Manager                                               |
+| `sm.sh`      | Creates the IAM role/profile and **one** SheryMeet EC2 instance, running the image behind Caddy      |
+| `asg.sh`     | Runs SheryMeet on **2–10** EC2 servers behind a load balancer with HTTPS (ACM) and automatic scaling |
+| `destroy.sh` | Removes the EC2/security-group infrastructure created by the scripts                                 |
+
+`asg.sh` options: no flag creates or fixes everything (safe to re-run), `--refresh` replaces every server with zero downtime (use after pushing a new image), `--status` shows servers, health and scaling.
 
 > [!CAUTION]
-> `destroy.sh` deletes cloud resources. Review it and confirm the configured names and AWS region before running it.
+> `destroy.sh` deletes cloud resources. Review it and confirm the configured names and AWS region before running it. It does not remove the `asg.sh` resources (load balancer, target group, Auto Scaling group, launch template, `sherymeet-app-*` security groups, certificate).
 
 ## Deployment option 1: Deploy LiveKit on AWS and run SheryMeet locally
 
@@ -361,17 +367,101 @@ This uploads every non-commented value from `.env` to the secret named by `AWS_S
 
 ### 5. Deploy the SheryMeet application
 
+Choose one:
+
+|                   | Single server (`sm.sh`)                | Scaled (`asg.sh`) — recommended for production                       |
+| ----------------- | -------------------------------------- | -------------------------------------------------------------------- |
+| Servers           | 1 EC2 instance                         | 2–10 EC2 instances, added and removed automatically                  |
+| HTTPS             | Caddy on the instance (Let's Encrypt)  | Load balancer with an ACM certificate                                |
+| If a server fails | Site is down until you fix it          | Load balancer stops sending traffic to it; a replacement is launched |
+| Updates           | `sm.sh --redeploy` (container restart) | `asg.sh --refresh` (zero downtime)                                   |
+| Network           | Any subnet with public IPs             | 2 public + 2 private subnets with a NAT gateway                      |
+
+The app is stateless (MongoDB, Redis and S3 hold all state), so the scaled setup needs no sticky sessions or shared disk.
+
+#### 5a. Single server
+
 ```bash
 bash .deployinfra/aws/sm.sh
 ```
 
-The script creates the EC2 IAM role/profile, gives the instance read access to ECR and the configured secret, pulls the image, and starts SheryMeet behind Caddy.
+The script creates the EC2 IAM role/profile (`IAM_ROLE_NAME` / `IAM_PROFILE_NAME`), gives the instance read access to ECR and the configured secret, pulls the image, and starts SheryMeet behind Caddy.
 
 When it finishes:
 
 1. Point `SHERYMEET_DOMAIN` to the printed application public IP.
 2. Wait for DNS propagation and Caddy certificate issuance.
 3. Check `https://<SHERYMEET_DOMAIN>/api/health`.
+
+#### 5b. Scaled: load balancer + Auto Scaling group
+
+`asg.sh` reuses the IAM profile named by `IAM_PROFILE_NAME`, which `sm.sh` creates. On a fresh account, run `sm.sh` once first (step 5a), then terminate its instance with `sm.sh --delete` once the scaled setup is live.
+
+Optional settings in `.env.deploy` (defaults shown):
+
+```dotenv
+SHERYMEET_ASG_MIN=2                    # servers always running
+SHERYMEET_ASG_MAX=10                   # upper limit when scaling out
+SHERYMEET_CPU_TARGET=60                # add servers above this average CPU %
+SHERYMEET_REQUESTS_PER_TARGET=1000     # ...or above this many requests/min per server
+
+# Resource names. All default to <SHERYMEET_ASG_PREFIX>-<suffix>; the prefix
+# defaults to SHERYMEET_INSTANCE_NAME (e.g. sherymeet-app -> sherymeet-app-alb).
+SHERYMEET_ASG_PREFIX=sherymeet-app
+# SHERYMEET_ALB_NAME / SHERYMEET_TG_NAME (max 32 characters)
+# SHERYMEET_ALB_SG_NAME / SHERYMEET_ASG_SG_NAME / SHERYMEET_LT_NAME
+# SHERYMEET_ASG_NAME / SHERYMEET_ASG_INSTANCE_NAME
+```
+
+The instance name must differ from `SHERYMEET_INSTANCE_NAME`, because `sm.sh --delete` terminates every instance with that name. Changing a name after the first run creates a new resource under the new name; it does not rename or remove the old one.
+
+1. Create everything:
+
+   ```bash
+   bash .deployinfra/aws/asg.sh
+   ```
+
+   It creates two security groups (load balancer: 80/443 from the internet; servers: 3000 from the load balancer only), requests an ACM certificate for `SHERYMEET_DOMAIN`, then creates the target group (health check `/api/health`), the load balancer in the public subnets, a launch template (Ubuntu 24.04 + Docker, env from Secrets Manager, no Caddy), the Auto Scaling group in the private subnets and the scaling policies.
+
+2. **Validate the certificate.** The script prints a `CNAME` record. Add it at your DNS provider (on Cloudflare set it to **DNS only**, not proxied), wait until it resolves, then run the script again:
+
+   ```bash
+   bash .deployinfra/aws/asg.sh
+   ```
+
+   Until the certificate is issued, the load balancer serves plain HTTP so you can test it on its own DNS name. After the re-run, HTTPS is on and HTTP redirects to HTTPS.
+
+3. **Allow the NAT IP.** All servers reach the internet through the NAT gateway, whose IP the script prints. If MongoDB Atlas or Redis Cloud restrict access by IP, add it to their allow lists.
+
+4. **Check the servers.** They take about 5 minutes to boot:
+
+   ```bash
+   bash .deployinfra/aws/asg.sh --status
+   ```
+
+   Wait until every server is `healthy`, then test through the load balancer before moving any traffic (replace the IP with one from `dig +short <load balancer DNS name>`):
+
+   ```bash
+   curl --resolve <SHERYMEET_DOMAIN>:443:<load-balancer-ip> https://<SHERYMEET_DOMAIN>/api/health
+   ```
+
+5. **Switch DNS.** Point `SHERYMEET_DOMAIN` at the load balancer DNS name with a `CNAME` record (Cloudflare: DNS only). If an `sm.sh` server is running, leave it up until its traffic drains, then stop it.
+
+> [!NOTE]
+> Server logs are not exposed over SSH. Use AWS Systems Manager Session Manager to open a shell on a server, and `docker logs sherymeet` to read the app log. Boot output is in `/var/log/sherymeet-boot.log`.
+
+### Deploying a new version
+
+After changing the code (or any `NEXT_PUBLIC_*` value, which is compiled into the image):
+
+```bash
+bash .deployinfra/aws/aws.ecr.sh          # build and push :latest
+bash .deployinfra/aws/asg.sh --refresh    # scaled: zero-downtime replace of every server
+# or, single server:
+bash .deployinfra/aws/sm.sh --redeploy
+```
+
+After changing only runtime values in `.env`, run `secrets.sh` first, then the same refresh/redeploy command, because servers read the secret when they start.
 
 ### 6. Create the integration client
 

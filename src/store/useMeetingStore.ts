@@ -16,6 +16,7 @@ interface PublicMeetDetails {
   status: StatusType;
   type: string;
   joinType?: string | null;
+  registrationMethod?: string | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;

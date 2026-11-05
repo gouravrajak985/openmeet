@@ -55,6 +55,9 @@ export async function getDetailsHandler(request: AuthenticatedRequest): Promise<
           status: session.status,
           type: session.type,
           joinType: session.joinType,
+          // Lets the page show the right gate (Google, phone OTP, or a choice)
+          // before asking anyone to sign in.
+          registrationMethod: session.registrationMethod ?? null,
           requiresRegistration: true,
         });
       }

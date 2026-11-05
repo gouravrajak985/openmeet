@@ -26,6 +26,7 @@ interface PublicMeetDetails {
   status: StatusType;
   type: ConferenceRoomType;
   joinType?: JoinType | null;
+  registrationMethod?: "google" | "phone" | "either" | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;

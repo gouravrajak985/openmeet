@@ -343,6 +343,21 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
 
               // Route based on registration method
               if (regMethod === RegistrationMethod.Phone) {
+                // The host (signed in with Google) opening the join link goes
+                // straight in instead of being asked for a phone number.
+                if (authResult.authenticated) {
+                  const regStatus = await getWebinarRegistrationStatus(roomId);
+                  if (regStatus.success && regStatus.data?.isHost) {
+                    const tokenResult = await getWebinarToken(roomId);
+                    if (tokenResult.success && tokenResult.data?.token) {
+                      setActiveToken(tokenResult.data.token);
+                      verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+                      const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                      setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                      return;
+                    }
+                  }
+                }
                 // Phone only - show phone registration
                 setGateStatus(GateStatus.WEBINAR_PHONE_REGISTER);
                 return;

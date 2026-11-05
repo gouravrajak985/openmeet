@@ -90,7 +90,8 @@ interface MeetingState {
   toggleSidebar: (panel: "chat" | "participants" | "settings" | null) => void;
   toggleCamera: () => void;
   toggleMicrophone: () => void;
-  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => void;
+  /** `id` must be the same on every client (see useChat) so deletes apply everywhere. */
+  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp"> & { id?: string }) => void;
   deleteChatMessage: (messageId: string) => void;
   clearChat: () => void;
   addRaisedHand: (identity: string) => void;
@@ -193,7 +194,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     set((state) => {
       const newMsg: ChatMessage = {
         ...msg,
-        id: Math.random().toString(36).substring(2, 9),
+        id: msg.id ?? Math.random().toString(36).substring(2, 9),
         timestamp: Date.now(),
       };
       const newMessages = [...state.chatMessages, newMsg];

@@ -212,6 +212,45 @@ test("only the host can promote or demote co-hosts", async () => {
   }
 });
 
+test("chat blocks: co-hosts can't block the host or other co-hosts; the host can block a co-host", async () => {
+  const { chatHandler } =
+    await import("../src/app/api/server/[sessionId]/participants/chat/route.ts");
+  for (const [actor, target, forbidden] of [
+    ["alice", "host", true], // co-host -> host
+    ["alice", "carol", true], // co-host -> co-host
+    ["host", "carol", false], // host -> co-host
+    ["alice", "viewer", false], // co-host -> participant
+  ]) {
+    const s = stubs();
+    stubSavedRoles(s, { host: "host", alice: "co_host", carol: "co_host", viewer: "participant" });
+    s.add(
+      mock.method(ConferenceRoomDao, "getConferenceRoom", async () => ({
+        type: "meeting",
+        status: "active",
+      })),
+    );
+    // Past the role checks the route talks to LiveKit; fail that call fast.
+    s.add(mock.method(global, "fetch", async () => new Response("{}", { status: 503 })));
+    try {
+      const token = await roomToken({
+        identity: actor,
+        role: actor === "host" ? "host" : "participant",
+        roomAdmin: actor === "host",
+      });
+      const response = await chatHandler(
+        jsonRequest("/api/server/room-a/participants/chat", {
+          headers: { Authorization: `Bearer ${token}` },
+          body: { identity: target, block: true },
+        }),
+      );
+      if (forbidden) assert.equal(response.status, 403, `${actor} -> ${target}`);
+      else assert.notEqual(response.status, 403, `${actor} -> ${target}`);
+    } finally {
+      s.restore();
+    }
+  }
+});
+
 // ============================================================================
 // Webinar registrations: co-hosts may view, approve and reject
 // ============================================================================

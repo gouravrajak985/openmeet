@@ -285,7 +285,9 @@ test("hosts-only messages target every host and co-host and exclude participants
     reliable: true,
     destinationIdentities: ["host-one", "co-host", "host-two"],
   });
-  assert.deepEqual(published.data.payload, { text: "private", recipient: "host" });
+  assert.equal(published.data.payload.text, "private");
+  assert.equal(published.data.payload.recipient, "host");
+  assert.match(published.data.payload.id, /^[A-Za-z0-9_-]{6,40}$/);
 });
 
 test("host-only message is not published when no host is connected", async () => {
@@ -368,4 +370,40 @@ test("the same reaction can be sent repeatedly without a cooldown", async () => 
   await Promise.all([chat.sendReaction("👏"), chat.sendReaction("👏"), chat.sendReaction("👏")]);
   assert.equal(publishes, 3);
   assert.equal(localReactions, 3);
+});
+
+test("every client stores a chat message under the same id, so delete-for-everyone matches", async () => {
+  const { chatMessageKey } = await import("../src/hooks/media-server/useChat.ts");
+  useMeetingStore.setState({ chatMessages: [] });
+  let chat;
+  let published;
+  const room = {
+    state: ConnectionState.Connected,
+    metadata: "{}",
+    localParticipant: {
+      identity: "alice",
+      name: "Alice",
+      metadata: JSON.stringify({ participant: { role: "participant" } }),
+      publishData: async (data) => {
+        published = JSON.parse(new TextDecoder().decode(data));
+      },
+    },
+    remoteParticipants: new Map(),
+  };
+  function Harness() {
+    chat = useChat(room);
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.equal(await chat.sendMessage("hello"), true);
+  const id = published.payload.id;
+  assert.match(id, /^[A-Za-z0-9_-]{6,40}$/, "the sender shares the message id");
+  const stored = useMeetingStore.getState().chatMessages.at(-1);
+  // Receivers store chatMessageKey(sender, payload.id); the sender does too.
+  assert.equal(stored.id, chatMessageKey("alice", id));
+  // Deleting by that key removes it, as a co-host's broadcast does on every client.
+  useMeetingStore.getState().deleteChatMessage(chatMessageKey("alice", id));
+  assert.equal(useMeetingStore.getState().chatMessages.length, 0);
+  // Two senders using the same raw id never collide.
+  assert.notEqual(chatMessageKey("alice", id), chatMessageKey("mallory", id));
 });

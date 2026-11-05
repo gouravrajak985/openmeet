@@ -16,7 +16,7 @@ import { useChat } from "@/hooks/media-server/useChat";
 import { Room, ConnectionState } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import type { ChatRecipient } from "@/store/useMeetingStore";
-import { isCoHostOrAbove } from "./participant-permissions";
+import { isCoHostOrAbove, isHostRole } from "./participant-permissions";
 import ChatLockControl from "./ChatLockControl";
 import { toast } from "sonner";
 
@@ -107,6 +107,14 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
     setMenuPosition(null);
     await broadcastDeleteMessage(messageId);
     toast.success("Message deleted for everyone");
+  };
+
+  // Same rule as removing someone: nobody blocks the host, and only the host
+  // blocks a co-host.
+  const canBlock = (identity: string): boolean => {
+    const target = room.remoteParticipants.get(identity);
+    if (!target || isHostRole(target)) return false;
+    return isHostRole(room.localParticipant) || !isCoHostOrAbove(target);
   };
 
   // Check if a participant is chat blocked
@@ -262,7 +270,9 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
                   {showMenu && (
                     <button
                       onClick={(e) => handleOpenMenu(msg.id, e.currentTarget)}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-md-surface-variant/50 text-md-on-surface-variant transition-opacity"
+                      aria-label={`Message actions for ${msg.senderName}`}
+                      // Always visible on touch screens (no hover); hover/focus on desktop.
+                      className="p-1 rounded hover:bg-md-surface-variant/50 text-md-on-surface-variant transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100"
                     >
                       <MoreVertical className="w-3.5 h-3.5" />
                     </button>
@@ -345,24 +355,26 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
               const userIsBlocked = isParticipantChatBlocked(msg.senderIdentity);
               return (
                 <>
-                  <button
-                    onClick={() =>
-                      handleToggleChatBlock(msg.senderIdentity, msg.senderName, userIsBlocked)
-                    }
-                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-md-on-surface hover:bg-md-surface-variant/50 transition-colors"
-                  >
-                    {userIsBlocked ? (
-                      <>
-                        <MessageSquare className="w-3.5 h-3.5 text-md-tertiary" />
-                        Unblock from chat
-                      </>
-                    ) : (
-                      <>
-                        <MessageSquareOff className="w-3.5 h-3.5 text-md-error" />
-                        Block from chat
-                      </>
-                    )}
-                  </button>
+                  {canBlock(msg.senderIdentity) && (
+                    <button
+                      onClick={() =>
+                        handleToggleChatBlock(msg.senderIdentity, msg.senderName, userIsBlocked)
+                      }
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-md-on-surface hover:bg-md-surface-variant/50 transition-colors"
+                    >
+                      {userIsBlocked ? (
+                        <>
+                          <MessageSquare className="w-3.5 h-3.5 text-md-tertiary" />
+                          Unblock from chat
+                        </>
+                      ) : (
+                        <>
+                          <MessageSquareOff className="w-3.5 h-3.5 text-md-error" />
+                          Block from chat
+                        </>
+                      )}
+                    </button>
+                  )}
                   <button
                     onClick={() => handleDeleteMessage(msg.id)}
                     className="w-full flex items-center gap-2 px-3 py-2 text-xs text-md-on-surface hover:bg-md-surface-variant/50 transition-colors"

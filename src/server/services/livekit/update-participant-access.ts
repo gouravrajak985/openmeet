@@ -113,6 +113,13 @@ export async function updateParticipantAccess(
     if (kind === "cohost" && member.role === ParticipantRole.HOST)
       throw new ApiError("Cannot change the host's role", 403);
 
+    // Chat blocks follow the remove rule: never the host, and only the host
+    // may block a co-host.
+    if (kind === "chat" && isAdminRole(member.role)) {
+      if (member.role === ParticipantRole.HOST || caller.role !== ParticipantRole.HOST)
+        throw new ApiError("Only the host can block a co-host from chat", 403);
+    }
+
     const service = new RoomServiceClient(
       config.LIVEKIT_URL.replace(/^wss:/, "https:").replace(/^ws:/, "http:"),
       config.LIVEKIT_API_KEY,

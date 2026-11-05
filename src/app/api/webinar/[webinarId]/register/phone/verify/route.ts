@@ -35,7 +35,7 @@ const verifyOtpSchema = z.object({
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
 });
 
-/** Verify attempts allowed per phone number and webinar within one OTP lifetime. */
+/** Verify attempts allowed per phone number within one OTP lifetime. */
 const OTP_VERIFY_ATTEMPTS = 5;
 
 function getWebinarIdFromPath(request: AuthenticatedRequest): string | null {
@@ -96,10 +96,11 @@ async function verifyOtpHandler(request: AuthenticatedRequest): Promise<Response
     }
 
     // Verify OTP with MSG91
-    // A 4-digit code has 10,000 values: cap guesses per number and webinar for
-    // the OTP's lifetime, whatever IP they come from.
+    // A 4-digit code has 10,000 values: cap guesses per number for the OTP's
+    // lifetime, whatever IP or webinar they come from (MSG91 binds the OTP to
+    // the number, so a per-webinar key could be bypassed by switching IDs).
     const attempts = await getStore().checkRateLimit(
-      `otp-verify:${webinarId}:${normalizedPhone}`,
+      `otp-verify:${normalizedPhone}`,
       OTP_VERIFY_ATTEMPTS,
       config.OTP_EXPIRY_MINUTES * 60,
     );

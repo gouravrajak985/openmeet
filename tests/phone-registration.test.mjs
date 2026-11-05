@@ -980,7 +980,7 @@ test("OTP guessing is capped per phone number, and SMS sends are throttled", asy
     assert.equal((await sendOtp({ phone: PHONE })).status, 429);
     assert.equal(calls.length, 0, "MSG91 is not called once the limit is hit");
     const verifyKey = keys.find((k) => k.key.startsWith("otp-verify:"));
-    assert.equal(verifyKey.key, `otp-verify:${WEBINAR}:${PHONE}`);
+    assert.equal(verifyKey.key, `otp-verify:${PHONE}`, "keyed on the phone, not the webinar");
     assert.equal(verifyKey.limit, 5);
     assert.equal(verifyKey.windowSeconds, 5 * 60);
     assert.ok(keys.some((k) => k.key === `otp-send:${PHONE}`));

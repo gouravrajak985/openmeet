@@ -53,11 +53,12 @@ export default function ParticipantTile({
   enhanceVideo = false,
 }: ParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const tileRef = useRef<HTMLDivElement | null>(null);
 
+  // Remote microphone audio is not played here: ConferenceRoom renders one
+  // RemoteParticipantAudio per remote participant, so a speaker is heard in
+  // every layout (spotlight, content-first, ...) even without a tile.
   const [videoTrack, setVideoTrack] = useState<Track | null>(null);
-  const [audioTrack, setAudioTrack] = useState<Track | null>(null);
   const [, forceUpdate] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -166,16 +167,7 @@ export default function ParticipantTile({
           isValidTrack(pub.track),
         );
 
-      const aPub =
-        Array.from(participant.audioTrackPublications.values()).find(
-          (pub) => isValidTrack(pub.track) && pub.source === Track.Source.Microphone,
-        ) ||
-        Array.from(participant.audioTrackPublications.values()).find((pub) =>
-          isValidTrack(pub.track),
-        );
-
       setVideoTrack(vPub?.track || null);
-      setAudioTrack(aPub?.track || null);
       forceUpdate((n) => n + 1);
     };
 
@@ -355,17 +347,6 @@ export default function ParticipantTile({
     return () => cancelAnimationFrame(raf);
   }, [videoMuted]);
 
-  // Handle audio element binding (remote only to avoid local echo)
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el || !audioTrack || isLocal) return;
-
-    audioTrack.attach(el);
-    return () => {
-      audioTrack.detach(el);
-    };
-  }, [audioTrack, isLocal]);
-
   // Signal indicator helper
   const renderConnectionQuality = () => {
     const quality = participant.connectionQuality;
@@ -435,7 +416,6 @@ export default function ParticipantTile({
       )}
 
       {/* Audio element for remote tracks (always mounted, only active for remote tracks via ref attachment) */}
-      <audio ref={audioRef} autoPlay className="hidden" />
 
       {/* Top Indicators Overlay */}
       <div

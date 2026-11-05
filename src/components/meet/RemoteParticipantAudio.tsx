@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { ParticipantEvent, RemoteParticipant, RemoteTrack, Track } from "livekit-client";
 
-/** Plays an off-stage audience member without adding a video tile. */
+/** Plays a remote participant's microphone, independent of any video tile. */
 export default function RemoteParticipantAudio({
   participant,
 }: {

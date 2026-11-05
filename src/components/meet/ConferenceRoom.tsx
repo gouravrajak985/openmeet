@@ -19,6 +19,7 @@ import { useTranscribe } from "@/hooks/media-server/useTranscribe";
 import CaptionOverlay from "./CaptionOverlay";
 import MicVisualizer from "./MicVisualizer";
 import RemoteParticipantAudio from "./RemoteParticipantAudio";
+import AudioPlaybackPrompt from "./AudioPlaybackPrompt";
 import { emitEmbedEvent, isEmbedded } from "./embed-bridge";
 import {
   canParticipantUseMicrophone,
@@ -218,20 +219,19 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     ? "Not allowed without host permission in this webinar"
     : "Not allowed without host permission";
 
-  // Only hosts, co-hosts, and panelists have webinar tiles. Audience members
-  // with microphone access are heard through separate audio-only elements.
+  // Only hosts, co-hosts, and panelists have webinar tiles.
   const stageParticipants = isWebinar
     ? remoteParticipants.filter(isPanelParticipant)
     : remoteParticipants;
   const stageLocalParticipant =
     isWebinar && !isPanelParticipant(localParticipant) ? null : localParticipant;
-  const audienceAudio = isWebinar
-    ? remoteParticipants
-        .filter((participant) => !isPanelParticipant(participant))
-        .map((participant) => (
-          <RemoteParticipantAudio key={participant.identity} participant={participant} />
-        ))
-    : null;
+  // Every remote microphone is played here, independent of the video layout:
+  // tiles may not exist for a speaker (spotlight shows one tile, content-first
+  // only screen shares, webinar audience has no tiles), and a speaker must
+  // still be heard. Tiles do not play audio, so nobody is heard twice.
+  const remoteAudio = remoteParticipants.map((participant) => (
+    <RemoteParticipantAudio key={participant.identity} participant={participant} />
+  ));
   {
     /*Handle LeaveConfirm*/
   }
@@ -276,7 +276,8 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
 
   return (
     <div className="h-screen w-screen flex flex-col justify-between bg-md-surface text-md-on-surface overflow-hidden relative font-sans animate-screen-in">
-      {audienceAudio}
+      {remoteAudio}
+      <AudioPlaybackPrompt room={room} />
       <ReactionOverlay reactions={reactions} />
       <header className="flex-shrink-0 px-4 py-2 sm:px-6 sm:py-4 flex items-center justify-between z-10">
         <div className="flex items-center gap-4">

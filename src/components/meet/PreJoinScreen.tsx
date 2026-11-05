@@ -6,6 +6,7 @@ import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
 import { Video, VideoOff, Mic, MicOff, User, ArrowRight, ChevronDown, Loader2 } from "lucide-react";
 import { getAvatarUrl } from "@/lib/avatar";
+import { primeAudioPlayback } from "@/lib/audio-unlock";
 
 interface PreJoinScreenProps {
   roomId: string;
@@ -14,7 +15,12 @@ interface PreJoinScreenProps {
   allowNameEdit?: boolean; // For meet type: always allow name editing
 }
 
-export default function PreJoinScreen({ roomId, onJoin, userName, allowNameEdit }: PreJoinScreenProps) {
+export default function PreJoinScreen({
+  roomId,
+  onJoin,
+  userName,
+  allowNameEdit,
+}: PreJoinScreenProps) {
   const { setUsername, audioEnabled, videoEnabled, audioDeviceId, videoDeviceId } =
     useMeetingStore();
 
@@ -105,6 +111,8 @@ export default function PreJoinScreen({ roomId, onJoin, userName, allowNameEdit 
       toast.error("Please enter your name");
       return;
     }
+    // Inside the Join gesture: unlock remote audio for iOS before connecting.
+    primeAudioPlayback();
     setUsername(inputName.trim());
     onJoin(inputName.trim());
   };
@@ -276,7 +284,9 @@ export default function PreJoinScreen({ roomId, onJoin, userName, allowNameEdit 
                       disabled={!!userName && !allowNameEdit}
                       readOnly={!!userName && !allowNameEdit}
                       className={`prejoin-name-input w-full rounded-md-md bg-md-surface-container border border-md-outline-variant pl-12 pr-4 py-4 text-base text-md-on-surface outline-none transition-colors focus:border-md-primary ${
-                        userName && !allowNameEdit ? "opacity-60 cursor-not-allowed select-none" : ""
+                        userName && !allowNameEdit
+                          ? "opacity-60 cursor-not-allowed select-none"
+                          : ""
                       }`}
                     />
                   </div>

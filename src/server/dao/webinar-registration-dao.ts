@@ -7,9 +7,11 @@ import { QueryFilter, QuerySelect } from "@/server/types/dao.types";
 
 export interface ICreateRegistrationInput {
   webinarId: string;
-  userId: string;
+  userId?: string | null;
   name: string;
-  email: string;
+  email?: string | null;
+  phone?: string | null;
+  status?: RegistrationStatus;
 }
 
 export interface IRegistrationStats {
@@ -31,7 +33,7 @@ export class WebinarRegistrationDao {
     try {
       const registration = new WebinarRegistration({
         ...data,
-        status: RegistrationStatus.Pending,
+        status: data.status ?? RegistrationStatus.Pending,
         registeredAt: new Date(),
       });
       return await registration.save();
@@ -73,6 +75,28 @@ export class WebinarRegistrationDao {
   ): Promise<IWebinarRegistrationDocument | null> {
     await dbConnect();
     return await WebinarRegistration.findOne({ webinarId, userId });
+  }
+
+  /**
+   * Get registration by webinar and phone number.
+   */
+  static async getRegistrationByPhone(
+    webinarId: string,
+    phone: string,
+  ): Promise<IWebinarRegistrationDocument | null> {
+    await dbConnect();
+    return await WebinarRegistration.findOne({ webinarId, phone });
+  }
+
+  /**
+   * Get registration by webinar and email.
+   */
+  static async getRegistrationByEmail(
+    webinarId: string,
+    email: string,
+  ): Promise<IWebinarRegistrationDocument | null> {
+    await dbConnect();
+    return await WebinarRegistration.findOne({ webinarId, email: email.toLowerCase() });
   }
 
   /**

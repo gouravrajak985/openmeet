@@ -14,7 +14,7 @@ interface UseRoomConnectionOptions {
   token: string;
 }
 
-function exitReasonFor(reason?: DisconnectReason): MeetingExitReason {
+export function exitReasonFor(reason?: DisconnectReason): MeetingExitReason {
   switch (reason) {
     case DisconnectReason.ROOM_DELETED:
     case DisconnectReason.ROOM_CLOSED:

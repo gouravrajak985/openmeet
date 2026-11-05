@@ -4,6 +4,7 @@ import {
   StatusType,
   ConferenceRoomType,
   JoinType,
+  RegistrationMethod,
   IConferenceRoom,
   IConferenceRoomDocument,
 } from "@/server/types/conferenceroom.types";
@@ -15,6 +16,7 @@ export interface ICreateConferenceRoomInput {
   status?: StatusType;
   type?: ConferenceRoomType;
   joinType?: JoinType | null;
+  registrationMethod?: RegistrationMethod | null;
   startedAt?: Date | null;
   endedAt?: Date | null;
   passcode?: string | null;

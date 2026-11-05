@@ -10,6 +10,12 @@ export enum JoinType {
   Anonymous = "anonymous",
 }
 
+export enum RegistrationMethod {
+  Google = "google",
+  Phone = "phone",
+  Either = "either",
+}
+
 export enum StatusType {
   Scheduled = "scheduled",
   Active = "active",
@@ -22,6 +28,7 @@ export interface IConferenceRoom {
   status: StatusType;
   type: ConferenceRoomType;
   joinType?: JoinType;
+  registrationMethod?: RegistrationMethod;
   startedAt: Date | null;
   endedAt: Date | null;
   passcode: string | null;
@@ -37,6 +44,7 @@ export interface IConferenceRoomDocument extends Document {
   status: StatusType;
   type: ConferenceRoomType;
   joinType?: JoinType;
+  registrationMethod?: RegistrationMethod;
   startedAt: Date | null;
   endedAt: Date | null;
   passcode: string | null;

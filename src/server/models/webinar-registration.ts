@@ -9,9 +9,10 @@ export enum RegistrationStatus {
 
 export interface IWebinarRegistration {
   webinarId: string;
-  userId: string;
+  userId?: string | null;
   name: string;
-  email: string;
+  email?: string | null;
+  phone?: string | null;
   status: RegistrationStatus;
   registeredAt: Date;
   approvedAt?: Date;
@@ -22,9 +23,10 @@ export interface IWebinarRegistration {
 
 export interface IWebinarRegistrationDocument extends mongoose.Document {
   webinarId: string;
-  userId: string;
+  userId?: string | null;
   name: string;
-  email: string;
+  email?: string | null;
+  phone?: string | null;
   status: RegistrationStatus;
   registeredAt: Date;
   approvedAt?: Date;
@@ -44,7 +46,7 @@ const WebinarRegistrationSchema = new mongoose.Schema<IWebinarRegistrationDocume
     },
     userId: {
       type: String,
-      required: true,
+      default: null,
       index: true,
     },
     name: {
@@ -54,9 +56,14 @@ const WebinarRegistrationSchema = new mongoose.Schema<IWebinarRegistrationDocume
     },
     email: {
       type: String,
-      required: true,
+      default: null,
       trim: true,
       lowercase: true,
+    },
+    phone: {
+      type: String,
+      default: null,
+      trim: true,
     },
     status: {
       type: String,
@@ -90,10 +97,18 @@ const WebinarRegistrationSchema = new mongoose.Schema<IWebinarRegistrationDocume
   },
 );
 
-// One registration per user per webinar
-WebinarRegistrationSchema.index({ webinarId: 1, userId: 1 }, { unique: true });
+// One registration per user per webinar (for Google registrations)
+WebinarRegistrationSchema.index(
+  { webinarId: 1, userId: 1 },
+  { unique: true, partialFilterExpression: { userId: { $ne: null } } },
+);
 // Index for email lookups within a webinar
 WebinarRegistrationSchema.index({ webinarId: 1, email: 1 });
+// One registration per phone per webinar (for phone registrations)
+WebinarRegistrationSchema.index(
+  { webinarId: 1, phone: 1 },
+  { unique: true, partialFilterExpression: { phone: { $ne: null } } },
+);
 
 if (config.NODE_ENV === "development" && mongoose.models.WebinarRegistration) {
   delete mongoose.models.WebinarRegistration;

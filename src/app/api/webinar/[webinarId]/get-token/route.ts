@@ -130,7 +130,7 @@ async function getTokenHandler(request: UserAuthenticatedRequest): Promise<Respo
     const participant: IParticipant = {
       name: registration.name,
       role: ParticipantRole.PARTICIPANT,
-      email: registration.email,
+      email: registration.email ?? undefined,
     };
 
     const token = await generateToken({

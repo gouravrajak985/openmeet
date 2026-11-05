@@ -90,6 +90,9 @@ export default function DashboardClient({ session }: DashboardClientProps) {
   const [endingMeetId, setEndingMeetId] = useState<string | null>(null);
   const [showWebinarModal, setShowWebinarModal] = useState(false);
   const [selectedJoinType, setSelectedJoinType] = useState<"anonymous" | "registered">("anonymous");
+  const [selectedRegistrationMethod, setSelectedRegistrationMethod] = useState<
+    "google" | "phone" | "either"
+  >("google");
 
   // Fetch user's meets
   const fetchMeets = useCallback(async () => {
@@ -139,6 +142,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
   const handleCreateSession = async (
     type: "meet" | "webinar",
     joinType?: "anonymous" | "registered",
+    registrationMethod?: "google" | "phone" | "either",
   ) => {
     const isWebinar = type === "webinar";
     if (isWebinar) {
@@ -154,6 +158,8 @@ export default function DashboardClient({ session }: DashboardClientProps) {
         body: JSON.stringify({
           type,
           joinType: isWebinar ? joinType : undefined,
+          registrationMethod:
+            isWebinar && joinType === "registered" ? registrationMethod : undefined,
         }),
       });
 
@@ -180,11 +186,12 @@ export default function DashboardClient({ session }: DashboardClientProps) {
 
   const handleWebinarClick = () => {
     setSelectedJoinType("anonymous");
+    setSelectedRegistrationMethod("google");
     setShowWebinarModal(true);
   };
 
   const handleCreateWebinar = () => {
-    handleCreateSession("webinar", selectedJoinType);
+    handleCreateSession("webinar", selectedJoinType, selectedRegistrationMethod);
   };
 
   const copyToClipboard = async (text: string, field: string) => {
@@ -391,10 +398,55 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                   <div>
                     <div className="font-medium text-md-on-surface">Registration Required</div>
                     <div className="text-sm text-md-on-surface-variant">
-                      Participants must sign in with Google and register. You approve who can join.
+                      Participants must register and you approve who can join.
                     </div>
                   </div>
                 </label>
+
+                {/* Registration Method Selection - only visible when registered is selected */}
+                {selectedJoinType === "registered" && (
+                  <div className="ml-6 mt-3 space-y-2 border-l-2 border-md-outline-variant pl-4">
+                    <div className="text-sm font-medium text-md-on-surface mb-2">
+                      Registration Method
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="registrationMethod"
+                        value="google"
+                        checked={selectedRegistrationMethod === "google"}
+                        onChange={() => setSelectedRegistrationMethod("google")}
+                        className="accent-md-primary"
+                      />
+                      <span className="text-sm text-md-on-surface">Google Sign-in only</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="registrationMethod"
+                        value="phone"
+                        checked={selectedRegistrationMethod === "phone"}
+                        onChange={() => setSelectedRegistrationMethod("phone")}
+                        className="accent-md-primary"
+                      />
+                      <span className="text-sm text-md-on-surface">Phone number only (OTP)</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="registrationMethod"
+                        value="either"
+                        checked={selectedRegistrationMethod === "either"}
+                        onChange={() => setSelectedRegistrationMethod("either")}
+                        className="accent-md-primary"
+                      />
+                      <span className="text-sm text-md-on-surface">Either (user chooses)</span>
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="flex gap-3">

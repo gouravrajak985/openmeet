@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   // into .next/standalone/ — no node_modules required in the Docker runner image.
   // This dramatically reduces the final image size.
   output: "standalone",
+  // Build/dev output folder. Override with NEXT_DIST_DIR to run a second dev
+  // server from the same checkout (each folder has its own dev lock), e.g.
+  // the local two-node SFU test: NEXT_DIST_DIR=.next-node-b PORT=3001 pnpm dev
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   poweredByHeader: false,
   // Allow LiveKit egress agent to access dev server for recording
   allowedDevOrigins: ["webhook.pugly.in"],

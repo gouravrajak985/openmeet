@@ -77,6 +77,7 @@ async function getRegistrationsHandler(request: UserAuthenticatedRequest): Promi
         userId: reg.userId,
         name: reg.name,
         email: reg.email,
+        phone: reg.phone,
         status: reg.status,
         registeredAt: reg.registeredAt,
         approvedAt: reg.approvedAt,
@@ -89,6 +90,7 @@ async function getRegistrationsHandler(request: UserAuthenticatedRequest): Promi
         roomId: webinar.roomId,
         roomCode: webinar.roomCode,
         status: webinar.status,
+        registrationMethod: webinar.registrationMethod,
       },
     });
   } catch (error) {

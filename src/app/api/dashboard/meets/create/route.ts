@@ -28,13 +28,27 @@ async function createMeetHandler(request: UserAuthenticatedRequest): Promise<Res
 
     const body = await request.json().catch(() => ({}));
     const sessionType = body.type === "webinar" ? "webinar" : "meet";
-    const joinType = body.joinType === "anonymous" ? "anonymous" : body.joinType === "registered" ? "registered" : undefined;
+    const joinType =
+      body.joinType === "anonymous"
+        ? "anonymous"
+        : body.joinType === "registered"
+          ? "registered"
+          : undefined;
+    const registrationMethod =
+      body.registrationMethod === "google"
+        ? "google"
+        : body.registrationMethod === "phone"
+          ? "phone"
+          : body.registrationMethod === "either"
+            ? "either"
+            : undefined;
 
     // Create the session (this checks coins and deducts them)
     const { sessionCode, roomId, type } = await createSession({
       userId: user._id.toString(),
       type: sessionType,
       joinType,
+      registrationMethod,
     });
 
     // Generate host token for the creator

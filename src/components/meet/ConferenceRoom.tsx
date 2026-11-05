@@ -122,6 +122,12 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   // Role comes from the token metadata, never from "is this me"
   const isAdmin = isCoHostOrAbove(room.localParticipant);
 
+  // The meeting room fills the viewport: lock page scroll while it's open.
+  useEffect(() => {
+    document.documentElement.classList.add("room-locked");
+    return () => document.documentElement.classList.remove("room-locked");
+  }, []);
+
   useEffect(() => {
     if (activeSidebar) {
       // One-frame defer keeps the entrance animation reliable and avoids

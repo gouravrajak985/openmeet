@@ -1,16 +1,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Room, ConnectionState } from "livekit-client";
+import { Room, ConnectionState, Track } from "livekit-client";
 import { useParticipants } from "@/hooks/media-server/useParticipants";
 import { useScreenShare } from "@/hooks/media-server/useScreenShare";
 import { useChat } from "@/hooks/media-server/useChat";
 import { useMeetingStore } from "@/store/useMeetingStore";
-import ChatPanel from "./ChatPanel";
 import ReactionControls from "./ReactionControls";
 import ReactionOverlay, { useReactionDisplay } from "./ReactionOverlay";
-import ParticipantsPanel from "./ParticipantsPanel";
-import SettingsPanel from "./SettingsPanel";
+import dynamic from "next/dynamic";
+// Side panels load on first open, keeping them out of the meeting page's
+// initial JavaScript.
+const ChatPanel = dynamic(() => import("./ChatPanel"), { ssr: false });
+const ParticipantsPanel = dynamic(() => import("./ParticipantsPanel"), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SettingsPanel"), { ssr: false });
 import LeaveConfirmModal from "./LeaveConfirmModal";
 import { toast } from "sonner";
 import { useModerationEvents } from "@/hooks/media-server/useModerationEvents";
@@ -75,6 +78,10 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   }
   const { reactions, showReaction } = useReactionDisplay();
   const { raiseHand, isHandRaised, sendReaction } = useChat(room, showReaction);
+  // Other people's raised hands, for the hosts' counter (replaces toasts).
+  const raisedHandCount = useMeetingStore(
+    (state) => state.raisedHands.filter((id) => id !== room.localParticipant.identity).length,
+  );
   {
     /* Initialize and run the auto-transcription / live captions hook */
   }
@@ -257,6 +264,20 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
           <span className="hidden sm:inline text-xs font-semibold text-md-on-surface-variant font-mono tracking-wide">
             {roomId}
           </span>
+          {isAdmin && raisedHandCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (activeSidebar !== "participants") toggleSidebar("participants");
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-md-primary text-md-on-primary text-xs font-bold animate-pop-in cursor-pointer"
+              title={`${raisedHandCount} raised ${raisedHandCount === 1 ? "hand" : "hands"}`}
+              aria-label={`${raisedHandCount} raised ${raisedHandCount === 1 ? "hand" : "hands"}, show participants`}
+            >
+              <Hand className="w-3.5 h-3.5 animate-wave" />
+              <span>{raisedHandCount}</span>
+            </button>
+          )}
           {isRecording && (
             <>
               <span className="hidden sm:inline text-md-outline-variant">|</span>
@@ -274,7 +295,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
             {isAdmin && (
               <button
                 onClick={() => toggleSidebar("participants")}
-                className={`control-btn p-3.5 rounded-full border ${
+                className={`control-btn p-3.5 rounded-full border relative ${
                   activeSidebar === "participants"
                     ? "bg-md-secondary-container text-md-on-secondary-container border-transparent"
                     : "bg-transparent border-transparent hover:bg-md-surface-container hover:border-md-outline-variant text-md-on-surface-variant hover:text-md-on-surface"
@@ -282,6 +303,11 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
                 title="Participants Panel"
               >
                 <Users className="w-5 h-5" />
+                {raisedHandCount > 0 && activeSidebar !== "participants" && (
+                  <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-md-primary border-2 border-md-surface flex items-center justify-center text-[9px] font-extrabold text-md-on-primary animate-scale-in">
+                    {raisedHandCount}
+                  </span>
+                )}
               </button>
             )}
 
@@ -473,9 +499,10 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
                 ? "bg-md-secondary-container text-md-on-secondary-container border-transparent"
                 : "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
             }`}
-            title="Raise Hand"
+            title={isHandRaised ? "Lower Hand" : "Raise Hand"}
+            aria-pressed={isHandRaised}
           >
-            <Hand className="w-4 h-4 sm:w-5 sm:h-5" />
+            <Hand className={`w-4 h-4 sm:w-5 sm:h-5 ${isHandRaised ? "animate-wave" : ""}`} />
           </button>
           {/* Mute Mic */}
           <button
@@ -496,7 +523,13 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
           </button>
           {/* Mic Sound Bar Visualizer - hidden on mobile */}
           <div className="hidden sm:block">
-            <MicVisualizer isActive={audioEnabled} />
+            <MicVisualizer
+              isActive={audioEnabled}
+              mediaStreamTrack={
+                room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track
+                  ?.mediaStreamTrack
+              }
+            />
           </div>
           {/* Toggle Camera */}
           <button

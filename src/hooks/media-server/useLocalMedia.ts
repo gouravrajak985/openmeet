@@ -112,7 +112,7 @@ export function useLocalMedia() {
 
         const track = await createLocalVideoTrack({
           deviceId: videoDeviceId ? { exact: videoDeviceId } : undefined,
-          resolution: VideoPresets.h1080.resolution, // Capture in HD quality (1920x1080)
+          resolution: VideoPresets.h720.resolution, // 720p: matches the published top layer
         });
 
         if (!active) {
@@ -135,7 +135,7 @@ export function useLocalMedia() {
           try {
             const fallbackTrack = await createLocalVideoTrack({
               deviceId: { exact: otherCameras[0].deviceId },
-              resolution: VideoPresets.h1080.resolution,
+              resolution: VideoPresets.h720.resolution,
             });
             if (!active) {
               fallbackTrack.stop();

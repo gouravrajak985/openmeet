@@ -1,5 +1,17 @@
 import { useEffect, useState, useRef } from "react";
-import { Room, RoomEvent, ConnectionState, VideoPresets, DisconnectReason } from "livekit-client";
+import {
+  Room,
+  RoomEvent,
+  ConnectionState,
+  VideoPresets,
+  DisconnectReason,
+  setLogLevel,
+  LogLevel,
+} from "livekit-client";
+
+// LiveKit's debug/info logging runs on every signal and stats tick; in busy
+// rooms it measurably costs main-thread time. Keep warnings and errors.
+if (process.env.NODE_ENV === "production") setLogLevel(LogLevel.warn);
 import type { MeetingExitReason } from "@/store/useMeetingStore";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
@@ -52,33 +64,43 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
     }
     connectingRef.current = true;
     setConnectionStatus(true, false, null);
+    // Tuned for many participants on ordinary laptops:
+    // - adaptiveStream subscribes each tile at its on-screen size (device
+    //   pixel ratio) and pauses hidden/background tiles, so small grid tiles
+    //   pull the 180p/360p layer instead of the top layer.
+    // - 720p capture with VP8 simulcast (720p/360p/180p) is far cheaper to
+    //   encode and decode than 1080p VP9 SVC, and VP8 is hardware-decoded
+    //   almost everywhere.
+    // - degradationPreference keeps the frame rate smooth under CPU or
+    //   network pressure by lowering resolution first.
     const r = new Room({
       adaptiveStream: {
-        pixelDensity: 3,
+        pixelDensity: "screen",
         pauseVideoInBackground: true,
       },
       dynacast: true,
       videoCaptureDefaults: {
-        resolution: VideoPresets.h1080.resolution,
+        resolution: VideoPresets.h720.resolution,
         facingMode: "user",
       },
       publishDefaults: {
-        videoSimulcastLayers: [VideoPresets.h1080, VideoPresets.h720, VideoPresets.h360],
-        videoCodec: "vp9",
-        backupCodec: { codec: "vp8" },
+        videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
+        videoCodec: "vp8",
         videoEncoding: {
-          maxBitrate: 4_000_000,
+          maxBitrate: 1_700_000,
           maxFramerate: 30,
           priority: "high",
         },
         screenShareEncoding: {
-          maxBitrate: 4_000_000,
-          maxFramerate: 30,
+          maxBitrate: 2_500_000,
+          maxFramerate: 15,
           priority: "high",
         },
+        degradationPreference: "maintain-framerate",
         simulcast: true,
         stopMicTrackOnMute: false,
         dtx: true,
+        red: true,
       },
     });
     // Exit screens apply only to a session that actually connected; a failed
@@ -135,7 +157,7 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
           try {
             await r.localParticipant.setCameraEnabled(true, {
               deviceId: videoDeviceId ? { exact: videoDeviceId } : undefined,
-              resolution: VideoPresets.h1080.resolution,
+              resolution: VideoPresets.h720.resolution,
             });
             success = true;
           } catch {
@@ -151,7 +173,7 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
               if (otherCameras.length > 0) {
                 await r.localParticipant.setCameraEnabled(true, {
                   deviceId: { exact: otherCameras[0].deviceId },
-                  resolution: VideoPresets.h1080.resolution,
+                  resolution: VideoPresets.h720.resolution,
                 });
                 setVideoDeviceId(otherCameras[0].deviceId);
                 success = true;
@@ -169,7 +191,7 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
               await new Promise((resolve) => setTimeout(resolve, 600));
               await r.localParticipant.setCameraEnabled(true, {
                 deviceId: videoDeviceId || undefined,
-                resolution: VideoPresets.h1080.resolution,
+                resolution: VideoPresets.h720.resolution,
               });
             } catch {
               toast.error(
@@ -284,7 +306,7 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
           }
           await room.localParticipant.setCameraEnabled(true, {
             deviceId: deviceId ? { exact: deviceId } : undefined,
-            resolution: VideoPresets.h1080.resolution,
+            resolution: VideoPresets.h720.resolution,
           });
         } else {
           await room.localParticipant.setCameraEnabled(false);
@@ -300,7 +322,7 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
             if (otherCameras.length > 0) {
               await room.localParticipant.setCameraEnabled(true, {
                 deviceId: { exact: otherCameras[0].deviceId },
-                resolution: VideoPresets.h1080.resolution,
+                resolution: VideoPresets.h720.resolution,
               });
               if (active) {
                 setVideoDeviceId(otherCameras[0].deviceId);

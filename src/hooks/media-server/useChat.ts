@@ -106,8 +106,8 @@ export function useChat(
       await sendData("hand-raise", { raised });
 
       if (raised) {
+        // The hand button's active state confirms it; no toast.
         if (room) addRaisedHand(room.localParticipant.identity);
-        toast.info("You raised your hand");
       } else {
         if (room) removeRaisedHand(room.localParticipant.identity);
       }
@@ -189,8 +189,8 @@ export function useChat(
           });
         } else if (data.type === "hand-raise") {
           if (data.payload.raised) {
+            // Shown as a tile badge and the hosts' raised-hands counter, not a toast.
             addRaisedHand(senderIdentity);
-            toast.info(`${senderName} raised their hand ✋`);
           } else {
             removeRaisedHand(senderIdentity);
           }

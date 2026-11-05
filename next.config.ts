@@ -10,6 +10,15 @@ const nextConfig: NextConfig = {
   // the local two-node SFU test: NEXT_DIST_DIR=.next-node-b PORT=3001 pnpm dev
   distDir: process.env.NEXT_DIST_DIR || ".next",
   poweredByHeader: false,
+  // Smaller, quieter production bundles: drop console.log/info/debug but keep
+  // warnings and errors for diagnosing calls.
+  compiler: {
+    removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
+  },
+  experimental: {
+    // Import only the icons/modules actually used from these packages.
+    optimizePackageImports: ["lucide-react", "sonner", "zod"],
+  },
   // Allow LiveKit egress agent to access dev server for recording
   allowedDevOrigins: ["webhook.pugly.in"],
   images: {

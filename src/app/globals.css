@@ -778,6 +778,7 @@
   --animate-message-in: messageIn 0.3s var(--ease-spring) forwards;
   --animate-fade-in-up: fadeInUp 0.4s var(--ease-spring) forwards;
   --animate-slide-up: slideUp 0.3s var(--ease-spring) forwards;
+  --animate-wave: wave 1.6s ease-in-out infinite;
 }
 
 /* M3 elevation levels (shadow tokens, used sparingly — surfaces
@@ -1088,5 +1089,26 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Raised-hand wave (hand button, raised-hands counter). */
+@keyframes wave {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0deg);
+  }
+  15%,
+  45% {
+    transform: rotate(14deg);
+  }
+  30% {
+    transform: rotate(-8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-wave {
+    animation: none;
   }
 }

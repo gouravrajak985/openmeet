@@ -962,3 +962,34 @@ test("registrationMethod is saved only for registered webinars", async () => {
     s.restore();
   }
 });
+
+test("OTP guessing is capped per phone number, and SMS sends are throttled", async () => {
+  const s = stubs();
+  const calls = stubMsg91(s);
+  s.add(mock.method(ConferenceRoomDao, "getConferenceRoom", async () => webinar()));
+  const keys = [];
+  s.add(
+    mock.method(global.appStoreSingleton, "checkRateLimit", async (key, limit, windowSeconds) => {
+      keys.push({ key, limit, windowSeconds });
+      // IP limits pass; the per-phone limits are exhausted.
+      return { allowed: !key.startsWith("otp-"), remaining: 0, reset: 60 };
+    }),
+  );
+  try {
+    assert.equal((await verify({ phone: PHONE, otp: "1234", name: "Asha" })).status, 429);
+    assert.equal((await sendOtp({ phone: PHONE })).status, 429);
+    assert.equal(calls.length, 0, "MSG91 is not called once the limit is hit");
+    const verifyKey = keys.find((k) => k.key.startsWith("otp-verify:"));
+    assert.equal(verifyKey.key, `otp-verify:${WEBINAR}:${PHONE}`);
+    assert.equal(verifyKey.limit, 5);
+    assert.equal(verifyKey.windowSeconds, 5 * 60);
+    assert.ok(keys.some((k) => k.key === `otp-send:${PHONE}`));
+  } finally {
+    s.restore();
+  }
+});
+
+test("phone numbers are masked in logs", () => {
+  assert.equal(msg91.maskPhone("9876543210"), "********10");
+  assert.equal(msg91.maskPhone("+91 98765 43210"), "**********10");
+});

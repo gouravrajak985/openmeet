@@ -10,6 +10,12 @@ export function isMsg91Configured(): boolean {
   return Boolean(config.MSG91_AUTH_KEY && config.MSG91_TEMPLATE_ID);
 }
 
+/** Phone number safe for logs: only the last 2 digits are kept. */
+export function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length > 2 ? `${"*".repeat(digits.length - 2)}${digits.slice(-2)}` : "**";
+}
+
 /**
  * Normalizes a phone number to 10 digits.
  * Strips +91, leading 0, spaces, and non-digit characters.
@@ -68,11 +74,11 @@ export async function sendOtp(phone: string): Promise<{ success: boolean; error?
     const data = (await res.json().catch(() => ({}))) as { type?: string; message?: string };
 
     if (!res.ok || data.type === "error") {
-      logger.error("MSG91 sendOtp failed", { status: res.status, data });
+      logger.error("MSG91 sendOtp failed", { status: res.status, type: data.type });
       return { success: false, error: data.message || "Failed to send OTP" };
     }
 
-    logger.info("OTP sent successfully", { phone: normalized });
+    logger.info("OTP sent successfully", { phone: maskPhone(normalized) });
     return { success: true };
   } catch (error) {
     logger.error("MSG91 sendOtp exception", error);
@@ -113,11 +119,11 @@ export async function verifyOtp(
     const data = (await res.json().catch(() => ({}))) as { type?: string; message?: string };
 
     if (res.ok && data.type === "success") {
-      logger.info("OTP verified successfully", { phone: normalized });
+      logger.info("OTP verified successfully", { phone: maskPhone(normalized) });
       return { success: true };
     }
 
-    logger.warn("OTP verification failed", { phone: normalized, data });
+    logger.warn("OTP verification failed", { phone: maskPhone(normalized), type: data.type });
     return { success: false, error: data.message || "Invalid OTP" };
   } catch (error) {
     logger.error("MSG91 verifyOtp exception", error);

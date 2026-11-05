@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { cookies } from "next/headers";
 import { ApiError, ApiResponse } from "@/server/utils/api-helper";
+import { config } from "@/server/utils/config";
+import { getStore } from "@/server/utils/store";
 import { runMiddlewares } from "@/server/middleware/run-middlewares";
 import { requestIdMiddleware } from "@/server/middleware/requestid-middleware";
 import { ipRateLimitMiddleware } from "@/server/middleware/ip-rate-limit-middleware";
@@ -32,6 +34,9 @@ const verifyOtpSchema = z.object({
   otp: z.string().length(4, "OTP must be 4 digits"),
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
 });
+
+/** Verify attempts allowed per phone number and webinar within one OTP lifetime. */
+const OTP_VERIFY_ATTEMPTS = 5;
 
 function getWebinarIdFromPath(request: AuthenticatedRequest): string | null {
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
@@ -91,6 +96,17 @@ async function verifyOtpHandler(request: AuthenticatedRequest): Promise<Response
     }
 
     // Verify OTP with MSG91
+    // A 4-digit code has 10,000 values: cap guesses per number and webinar for
+    // the OTP's lifetime, whatever IP they come from.
+    const attempts = await getStore().checkRateLimit(
+      `otp-verify:${webinarId}:${normalizedPhone}`,
+      OTP_VERIFY_ATTEMPTS,
+      config.OTP_EXPIRY_MINUTES * 60,
+    );
+    if (!attempts.allowed) {
+      throw new ApiError("Too many attempts. Please request a new OTP later.", 429);
+    }
+
     const otpResult = await verifyOtp(normalizedPhone, otp);
     if (!otpResult.success) {
       throw new ApiError(otpResult.error || "Invalid OTP", 400);

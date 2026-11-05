@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, ApiResponse } from "@/server/utils/api-helper";
+import { getStore } from "@/server/utils/store";
 import { runMiddlewares } from "@/server/middleware/run-middlewares";
 import { requestIdMiddleware } from "@/server/middleware/requestid-middleware";
 import { ipRateLimitMiddleware } from "@/server/middleware/ip-rate-limit-middleware";
@@ -54,6 +55,12 @@ async function sendOtpHandler(request: AuthenticatedRequest): Promise<Response> 
         "Invalid phone number. Please enter a valid 10-digit Indian mobile number.",
         400,
       );
+    }
+
+    // Limit SMS per number before any lookup (each send opens new verify attempts).
+    const sends = await getStore().checkRateLimit(`otp-send:${normalizedPhone}`, 3, 10 * 60);
+    if (!sends.allowed) {
+      throw new ApiError("Too many OTP requests. Please try again in a few minutes.", 429);
     }
 
     // Get webinar details

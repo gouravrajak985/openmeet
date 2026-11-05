@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 // Shape returned by GET /api/server/[sessionId]/details (dates arrive as ISO strings)
 export type ChatRecipient = "everyone" | "host";
+/** Why the local user is no longer in the room; drives the page shown after it. */
+export type MeetingExitReason = "ended" | "removed" | "left" | "lost";
 
 export enum StatusType {
   Scheduled = "scheduled",
@@ -58,6 +60,10 @@ interface MeetingState {
   setChatSlowModeSeconds: (seconds: number) => void;
   lastChatSentAt: number;
   setLastChatSentAt: (timestamp: number) => void;
+
+  // Set once the local user leaves the room (null while in it)
+  exitReason: MeetingExitReason | null;
+  setExitReason: (reason: MeetingExitReason | null) => void;
 
   // Layout Options
   layoutMode: "grid" | "spotlight" | "sidebar" | "presenter" | "content-first" | "pip";
@@ -129,6 +135,12 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   lastChatSentAt: 0,
   setLastChatSentAt: (timestamp) => set({ lastChatSentAt: timestamp }),
   captionsEnabled: false,
+
+  exitReason: null,
+  // The first reason wins: ending or leaving locally is recorded before the
+  // disconnect event, which would otherwise report a generic reason.
+  setExitReason: (reason) =>
+    set((state) => ({ exitReason: reason === null ? null : (state.exitReason ?? reason) })),
 
   // Layout Options defaults
   layoutMode: "grid",
@@ -264,5 +276,6 @@ export const useMeetingStore = create<MeetingState>((set) => ({
       layoutMode: "grid",
       pinnedParticipantIds: [],
       videoEnhancement: false,
+      exitReason: null,
     }),
 }));

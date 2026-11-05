@@ -2,13 +2,10 @@ import { z } from "zod";
 import { RoomServiceClient } from "livekit-server-sdk";
 import { ApiError, ApiResponse } from "@/server/utils/api-helper";
 import { config } from "@/server/utils/config";
-import { dbConnect } from "@/server/utils/db-connect";
 import { getStore } from "@/server/utils/store";
-import { RoomMember } from "@/server/models/room-member";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { StatusType } from "@/server/types/conferenceroom.types";
-import { isAdminRole } from "@/server/services/livekit/participant-grants";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import { runMiddlewares } from "@/server/middleware/run-middlewares";
 import { ipRateLimitMiddleware } from "@/server/middleware/ip-rate-limit-middleware";
 import { requestIdMiddleware } from "@/server/middleware/requestid-middleware";
@@ -21,14 +18,13 @@ export async function chatLockHandler(request: AuthenticatedRequest) {
     const roomId = request.nextUrl.pathname.split("/")[3] || "";
     const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) throw new ApiError("Room token required", 401);
-    const verified = await verifyRoomToken(token, roomId);
-    if (!verified.roomAdmin) throw new ApiError("Host permission required", 403);
+    const verified = await requireRoomAdmin(
+      token,
+      roomId,
+      "Only the host or co-host can change chat settings",
+    );
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new ApiError("A boolean chatEnabled field is required", 400);
-    await dbConnect();
-    const caller = await RoomMember.findOne({ roomId, identity: verified.identity });
-    if (!caller || !isAdminRole(caller.role))
-      throw new ApiError("Only the host or co-host can change chat settings", 403);
     const meeting = await ConferenceRoomDao.getConferenceRoom({ roomId });
     if (!meeting || meeting.status !== StatusType.Active)
       throw new ApiError("Meeting is not active", 409);

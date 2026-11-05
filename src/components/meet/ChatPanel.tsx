@@ -16,7 +16,7 @@ import { useChat } from "@/hooks/media-server/useChat";
 import { Room, ConnectionState } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import type { ChatRecipient } from "@/store/useMeetingStore";
-import { isHostRole, isCoHostOrAbove } from "./participant-permissions";
+import { isCoHostOrAbove } from "./participant-permissions";
 import ChatLockControl from "./ChatLockControl";
 import { toast } from "sonner";
 
@@ -32,7 +32,8 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
   const chatSlowModeSeconds = useMeetingStore((state) => state.chatSlowModeSeconds);
   const lastChatSentAt = useMeetingStore((state) => state.lastChatSentAt);
   const token = useMeetingStore((state) => state.token);
-  const isHost = isHostRole(room.localParticipant);
+  // Hosts and co-hosts bypass chat lock and slow mode.
+  const isHost = isCoHostOrAbove(room.localParticipant);
   const isAdmin = isCoHostOrAbove(room.localParticipant);
   const isChatBlocked = room.localParticipant.permissions?.canPublishData === false;
   const canCompose =
@@ -245,7 +246,7 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
                 </div>
                 {msg.recipient === "host" && (
                   <span className="mb-1.5 rounded-full border border-md-primary/20 bg-md-primary/10 px-2 py-0.5 text-[9px] font-medium text-md-primary">
-                    {isMe ? "Private to host" : "Private message"}
+                    {isMe ? "Private to hosts" : "Private message"}
                   </span>
                 )}
                 <div className="relative flex items-start gap-1">
@@ -289,7 +290,7 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
               className="appearance-none rounded-lg border border-md-outline-variant/50 bg-md-surface pl-3 pr-7 py-1.5 text-xs text-md-on-surface outline-none focus:border-md-primary disabled:opacity-50 cursor-pointer"
             >
               <option value="everyone">Everyone</option>
-              <option value="host">Host only</option>
+              <option value="host">Hosts only</option>
             </select>
             <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-md-on-surface-variant pointer-events-none" />
           </div>
@@ -304,7 +305,7 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
               cooldownRemaining > 0
                 ? `Wait ${cooldownRemaining}s...`
                 : recipient === "host"
-                  ? "Private message to host..."
+                  ? "Private message to hosts..."
                   : "Type a message..."
             }
             value={inputText}
@@ -318,7 +319,7 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
               cooldownRemaining > 0
                 ? `Wait ${cooldownRemaining} seconds`
                 : recipient === "host"
-                  ? "Send to host"
+                  ? "Send to hosts"
                   : "Send message"
             }
             className="flex-shrink-0 w-10 h-10 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-xl transition-[colors,transform] flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"

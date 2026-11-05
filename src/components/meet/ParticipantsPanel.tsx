@@ -53,7 +53,7 @@ export default function ParticipantsPanel({
 
   const isWebinar = meetDetails?.type === "webinar";
   const showRequests =
-    isWebinar && meetDetails?.joinType === "registered" && isHostRole(localParticipant);
+    isWebinar && meetDetails?.joinType === "registered" && isCoHostOrAbove(localParticipant);
 
   const allParticipants = [...(localParticipant ? [localParticipant] : []), ...remoteParticipants];
   const query = searchQuery.toLowerCase().trim();

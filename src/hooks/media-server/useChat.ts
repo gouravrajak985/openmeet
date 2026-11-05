@@ -11,7 +11,7 @@ import {
   type ReactionEmoji,
 } from "@/components/meet/reactions";
 
-import { isHostRole, isCoHostOrAbove } from "@/components/meet/participant-permissions";
+import { isCoHostOrAbove } from "@/components/meet/participant-permissions";
 import {
   getChatSlowModeSeconds,
   isChatEnabled,
@@ -62,8 +62,9 @@ export function useChat(
   const sendMessage = useCallback(
     async (text: string, recipient: ChatRecipient = "everyone") => {
       if (!room || room.state !== ConnectionState.Connected || !text.trim()) return false;
-      if (!isChatEnabled(room.metadata) && !isHostRole(room.localParticipant)) return false;
-      const isHost = isHostRole(room.localParticipant);
+      // Hosts and co-hosts bypass chat lock and slow mode.
+      const isHost = isCoHostOrAbove(room.localParticipant);
+      if (!isChatEnabled(room.metadata) && !isHost) return false;
       const slowModeSeconds = getChatSlowModeSeconds(room.metadata);
       const lastSentAt = useMeetingStore.getState().lastChatSentAt;
       const remainingMs = lastSentAt + slowModeSeconds * 1000 - Date.now();
@@ -75,7 +76,7 @@ export function useChat(
       const destinationIdentities =
         recipient === "host"
           ? Array.from(room.remoteParticipants.values())
-              .filter(isHostRole)
+              .filter(isCoHostOrAbove)
               .map((participant) => participant.identity)
           : undefined;
       if (recipient === "host" && !destinationIdentities?.length) {
@@ -177,9 +178,9 @@ export function useChat(
           }
         } else if (data.type === "chat") {
           if (!participant || typeof data.payload?.text !== "string") return;
-          if (!isChatEnabled(room.metadata) && !isHostRole(participant)) return;
+          if (!isChatEnabled(room.metadata) && !isCoHostOrAbove(participant)) return;
           const recipient: ChatRecipient = data.payload?.recipient === "host" ? "host" : "everyone";
-          if (recipient === "host" && !isHostRole(room.localParticipant)) return;
+          if (recipient === "host" && !isCoHostOrAbove(room.localParticipant)) return;
           addChatMessage({
             senderName,
             senderIdentity,

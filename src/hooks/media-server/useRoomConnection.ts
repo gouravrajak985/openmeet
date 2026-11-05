@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
-import { Room, RoomEvent, ConnectionState, VideoPresets } from "livekit-client";
+import { Room, RoomEvent, ConnectionState, VideoPresets, DisconnectReason } from "livekit-client";
+import type { MeetingExitReason } from "@/store/useMeetingStore";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
 import { toAppError } from "@/types/error-types";
@@ -11,6 +12,20 @@ import {
 interface UseRoomConnectionOptions {
   serverUrl: string;
   token: string;
+}
+
+function exitReasonFor(reason?: DisconnectReason): MeetingExitReason {
+  switch (reason) {
+    case DisconnectReason.ROOM_DELETED:
+    case DisconnectReason.ROOM_CLOSED:
+      return "ended";
+    case DisconnectReason.PARTICIPANT_REMOVED:
+      return "removed";
+    case DisconnectReason.CLIENT_INITIATED:
+      return "left";
+    default:
+      return "lost";
+  }
 }
 
 export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions) {
@@ -66,13 +81,19 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
         dtx: true,
       },
     });
+    // Exit screens apply only to a session that actually connected; a failed
+    // first connect keeps its own error handling.
+    let connectedOnce = false;
     const handleConnected = () => {
+      connectedOnce = true;
       setConnectionStatus(false, true, null);
       toast.success("Successfully connected to meeting");
     };
-    const handleDisconnected = () => {
+    const handleDisconnected = (reason?: DisconnectReason) => {
+      // Record why before flipping the connection flag, so the page shows the
+      // matching exit screen instead of falling back to the pre-join screen.
+      if (connectedOnce) useMeetingStore.getState().setExitReason(exitReasonFor(reason));
       setConnectionStatus(false, false, null);
-      toast.info("Disconnected from meeting");
     };
     const handleReconnecting = () => {
       setConnectionStatus(true, true, null);

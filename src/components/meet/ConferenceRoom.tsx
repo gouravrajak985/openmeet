@@ -12,7 +12,6 @@ import ReactionOverlay, { useReactionDisplay } from "./ReactionOverlay";
 import ParticipantsPanel from "./ParticipantsPanel";
 import SettingsPanel from "./SettingsPanel";
 import LeaveConfirmModal from "./LeaveConfirmModal";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useModerationEvents } from "@/hooks/media-server/useModerationEvents";
 import { useTranscribe } from "@/hooks/media-server/useTranscribe";
@@ -20,13 +19,12 @@ import CaptionOverlay from "./CaptionOverlay";
 import MicVisualizer from "./MicVisualizer";
 import RemoteParticipantAudio from "./RemoteParticipantAudio";
 import AudioPlaybackPrompt from "./AudioPlaybackPrompt";
-import { emitEmbedEvent, isEmbedded } from "./embed-bridge";
+import { emitEmbedEvent } from "./embed-bridge";
 import {
   canParticipantUseMicrophone,
   canParticipantUseCamera,
   isPanelParticipant,
   canParticipantShareScreen,
-  isHostRole,
   isCoHostOrAbove,
 } from "./participant-permissions";
 
@@ -40,7 +38,6 @@ import {
   Hand,
   MessageSquare,
   Users,
-  Clock,
   LayoutGrid,
   Circle,
   Square,
@@ -53,7 +50,6 @@ interface ConferenceRoomProps {
 }
 
 export default function ConferenceRoom({ room }: ConferenceRoomProps) {
-  const router = useRouter();
   const {
     roomId,
     token,
@@ -87,7 +83,6 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   {
     /* States */
   }
-  const [duration, setDuration] = useState(0);
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [showViewerNotice, setShowViewerNotice] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
@@ -118,7 +113,6 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   const isPanelClosing = !activeSidebar && !!renderedSidebar;
 
   // Role comes from the token metadata, never from "is this me"
-  const isHost = isHostRole(room.localParticipant);
   const isAdmin = isCoHostOrAbove(room.localParticipant);
 
   useEffect(() => {
@@ -132,16 +126,6 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     const timer = setTimeout(() => setRenderedSidebar(null), 240);
     return () => clearTimeout(timer);
   }, [activeSidebar, renderedSidebar]);
-  {
-    /*Timer effect*/
-  }
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setDuration((d) => d + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
   // Auto-hide viewer notice after 5 seconds
   useEffect(() => {
     if (!showViewerNotice) return;
@@ -149,9 +133,9 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     return () => clearTimeout(timer);
   }, [showViewerNotice]);
 
-  // Check recording status on mount (for hosts only)
+  // Check recording status on mount (hosts and co-hosts)
   useEffect(() => {
-    if (!isHost || !roomId || !token) return;
+    if (!isAdmin || !roomId || !token) return;
     const checkRecordingStatus = async () => {
       try {
         const res = await fetch(`/api/server/${roomId}/recording`, {
@@ -166,7 +150,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
       }
     };
     checkRecordingStatus();
-  }, [isHost, roomId, token]);
+  }, [isAdmin, roomId, token]);
 
   const toggleRecording = async () => {
     if (isRecordingLoading) return;
@@ -204,12 +188,6 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     }
   };
 
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
-
   // Each media source has its own grant. Speaking does not require panel membership.
   const canUseMicrophone = canParticipantUseMicrophone(room.localParticipant);
   const canUseCamera = canParticipantUseCamera(room.localParticipant);
@@ -236,13 +214,10 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     /*Handle LeaveConfirm*/
   }
   const handleLeaveConfirm = () => {
+    // MeetingPageClient shows the "You left" page (with Rejoin) and the embed
+    // bridge reports 'left' via its connection watcher.
+    useMeetingStore.getState().setExitReason("left");
     room.disconnect();
-    toast.info("Left the meeting");
-    // The embed bridge reports 'left' via the connection watcher in
-    // MeetingPageClient; don't navigate away inside an embed iframe.
-    if (!isEmbedded()) {
-      router.push("/");
-    }
   };
   {
     /*Handle EndMeeting*/
@@ -259,12 +234,10 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
         });
 
         if (res.ok) {
-          toast.success("Meeting ended successfully");
+          // Shows the "Meeting ended" page instead of navigating away.
+          useMeetingStore.getState().setExitReason("ended");
           room.disconnect();
           emitEmbedEvent("meeting-ended", { roomId });
-          if (!isEmbedded()) {
-            router.push("/");
-          }
         } else {
           toast.error("Failed to end meeting");
         }
@@ -281,17 +254,12 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
       <ReactionOverlay reactions={reactions} />
       <header className="flex-shrink-0 px-4 py-2 sm:px-6 sm:py-4 flex items-center justify-between z-10">
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-1.5 text-xs text-md-on-surface-variant font-mono">
-            <Clock className="w-3.5 h-3.5 text-md-primary" />
-            <span>{formatDuration(duration)}</span>
-          </div>
-          <span className="hidden sm:inline text-md-outline-variant">|</span>
           <span className="hidden sm:inline text-xs font-semibold text-md-on-surface-variant font-mono tracking-wide">
             {roomId}
           </span>
           {isRecording && (
             <>
-              <span className="text-md-outline-variant">|</span>
+              <span className="hidden sm:inline text-md-outline-variant">|</span>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-md-error">
                 <Circle className="w-2.5 h-2.5 fill-md-error animate-pulse" />
                 <span>REC</span>
@@ -475,7 +443,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
                 <SettingsPanel
                   room={room}
                   onClose={() => toggleSidebar("settings")}
-                  isHost={isHost}
+                  isAdmin={isAdmin}
                   handleEndMeeting={handleEndMeeting}
                   setShowLeaveModal={setShowLeaveModal}
                   isFullScreen={isCompactView}
@@ -570,8 +538,8 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
               <Monitor className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
             )}
           </button>
-          {/* Recording (Host only) */}
-          {isHost && (
+          {/* Recording (hosts and co-hosts) */}
+          {isAdmin && (
             <button
               onClick={toggleRecording}
               disabled={isRecordingLoading}

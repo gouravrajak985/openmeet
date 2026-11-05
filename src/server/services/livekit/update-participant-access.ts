@@ -10,7 +10,7 @@ import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
 import { ParticipantRole } from "@/types/roles";
 import { isAdminRole, participantPermissions } from "@/server/services/livekit/participant-grants";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import { AuthenticatedRequest } from "@/server/types/auth.types";
 
 const identitySchema = z.string().min(1).max(256);
@@ -53,9 +53,9 @@ export async function updateParticipantAccess(
     const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) throw new ApiError("Room token required", 401);
     // Verify the room token to ensure the request is authorized for the specified room.
-    const verified = await verifyRoomToken(token, roomId);
+    // Authorized by the caller's current role, so mid-meeting co-hosts work.
+    const verified = await requireRoomAdmin(token, roomId, "Host or co-host permission required");
     actor = verified.identity;
-    if (!verified.roomAdmin) throw new ApiError("Room admin permission required", 403);
 
     const body = await request.json().catch(() => null);
 

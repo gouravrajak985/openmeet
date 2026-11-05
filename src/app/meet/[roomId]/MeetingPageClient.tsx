@@ -7,10 +7,24 @@ import { useRoomConnection } from "@/hooks/media-server/useRoomConnection";
 import { initEmbedBridge, emitEmbedEvent } from "@/components/meet/embed-bridge";
 import PreJoinScreen from "@/components/meet/PreJoinScreen";
 import ConferenceRoom from "@/components/meet/ConferenceRoom";
-import { Loader2, Clock, RefreshCw, Lock, Lightbulb, LogIn, UserPlus, XCircle } from "lucide-react";
+import {
+  Loader2,
+  Clock,
+  RefreshCw,
+  Lock,
+  Lightbulb,
+  LogIn,
+  UserPlus,
+  XCircle,
+  LogOut,
+  UserX,
+  WifiOff,
+  CheckCircle2,
+} from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { extractUserFromToken } from "@/lib/token-utils";
+import { type LayoutMode, WEBINAR_LAYOUT_MODES } from "@/components/meet/layout/types";
 import {
   verifyMeetingToken,
   getMeetingDetails,
@@ -114,6 +128,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
     resetMeetingStore,
     meetDetails,
     setMeetDetails,
+    exitReason,
   } = useMeetingStore();
 
   const [serverUrl, setServerUrl] = useState("");
@@ -591,9 +606,11 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         store.toggleHandRaise(raised);
       },
       onSetLayout: (mode) => {
-        store.setLayoutMode(
-          mode as "grid" | "spotlight" | "sidebar" | "presenter" | "content-first" | "pip",
-        );
+        const layout = mode as LayoutMode;
+        // Webinars offer only Presenter and Spotlight; ignore other requests.
+        const isWebinar = useMeetingStore.getState().meetDetails?.type === "webinar";
+        if (isWebinar && !WEBINAR_LAYOUT_MODES.includes(layout)) return;
+        store.setLayoutMode(layout);
       },
       onGetState: () => {
         const s = useMeetingStore.getState();
@@ -641,6 +658,10 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       emitEmbedEvent("error", { message: gateMessage });
     }
   }, [gateStatus, gateMessage, roomId]);
+  // Remote participants learn the meeting ended from the disconnect reason.
+  useEffect(() => {
+    if (exitReason === "ended") emitEmbedEvent("meeting-ended", { roomId });
+  }, [exitReason, roomId]);
   useEffect(() => {
     if (isConnected && !wasConnectedRef.current) {
       wasConnectedRef.current = true;
@@ -866,6 +887,67 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         >
           Go back home
         </Link>
+      </GateScreen>
+    );
+  }
+
+  // After leaving the room: show why, never the pre-join screen.
+  if (exitReason) {
+    const rejoin = (
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer"
+      >
+        <RefreshCw className="w-5 h-5 short:w-4 short:h-4" />
+        Rejoin
+      </button>
+    );
+    const screens = {
+      ended: {
+        eyebrow: "Meeting ended",
+        icon: <CheckCircle2 className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "That's a wrap",
+        description: "This meeting has been ended for everyone. Thanks for joining.",
+        tone: "primary" as const,
+        action: null,
+      },
+      removed: {
+        eyebrow: "Removed",
+        icon: <UserX className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "You were removed from this meeting",
+        description: "A host or co-host removed you from the room.",
+        tone: "error" as const,
+        action: null,
+      },
+      left: {
+        eyebrow: "You left",
+        icon: <LogOut className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "You left the meeting",
+        description: "Left by mistake? You can jump back in while the meeting is still running.",
+        tone: "primary" as const,
+        action: rejoin,
+      },
+      lost: {
+        eyebrow: "Connection lost",
+        icon: <WifiOff className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "You got disconnected",
+        description:
+          "We couldn't keep your connection to the meeting. Check your network and rejoin.",
+        tone: "error" as const,
+        action: rejoin,
+      },
+    };
+    const screen = screens[exitReason];
+    return (
+      <GateScreen
+        eyebrow={screen.eyebrow}
+        tone={screen.tone}
+        icon={screen.icon}
+        title={screen.title}
+        description={screen.description}
+      >
+        {screen.action}
       </GateScreen>
     );
   }

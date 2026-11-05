@@ -19,17 +19,17 @@ import {
 import { Room } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
+import { type LayoutMode, WEBINAR_LAYOUT_MODES, effectiveLayoutMode } from "./layout/types";
 
 interface SettingsPanelProps {
   room: Room;
   onClose: () => void;
-  isHost: boolean;
+  /** Host or co-host: may end the meeting for everyone. */
+  isAdmin: boolean;
   handleEndMeeting: () => void;
   setShowLeaveModal: (show: boolean) => void;
   isFullScreen?: boolean;
 }
-
-type LayoutMode = "grid" | "spotlight" | "sidebar" | "presenter" | "content-first" | "pip";
 
 const layoutOptions: { mode: LayoutMode; label: string; icon: typeof LayoutGrid }[] = [
   { mode: "grid", label: "Grid", icon: LayoutGrid },
@@ -42,7 +42,7 @@ const layoutOptions: { mode: LayoutMode; label: string; icon: typeof LayoutGrid 
 
 export default function SettingsPanel({
   onClose,
-  isHost,
+  isAdmin,
   handleEndMeeting,
   setShowLeaveModal,
   isFullScreen = false,
@@ -58,6 +58,11 @@ export default function SettingsPanel({
   } = useMeetingStore();
 
   const transcriptionAllowed = meetDetails?.isTranscription === true;
+  const isWebinar = meetDetails?.type === "webinar";
+  const availableLayouts = isWebinar
+    ? layoutOptions.filter((option) => WEBINAR_LAYOUT_MODES.includes(option.mode))
+    : layoutOptions;
+  const activeLayoutMode = effectiveLayoutMode(layoutMode, isWebinar);
 
   return (
     <div
@@ -90,9 +95,9 @@ export default function SettingsPanel({
             Layout
           </span>
           <div className="mt-2 grid grid-cols-3 gap-2">
-            {layoutOptions.map((option) => {
+            {availableLayouts.map((option) => {
               const Icon = option.icon;
-              const isSelected = layoutMode === option.mode;
+              const isSelected = activeLayoutMode === option.mode;
               return (
                 <button
                   key={option.mode}
@@ -234,7 +239,7 @@ export default function SettingsPanel({
               </div>
             </button>
 
-            {isHost && (
+            {isAdmin && (
               <button
                 onClick={() => {
                   onClose();

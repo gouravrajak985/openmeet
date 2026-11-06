@@ -31,7 +31,7 @@ import { IParticipant, ParticipantRole } from "@/types/roles";
 
 const verifyOtpSchema = z.object({
   phone: z.string().min(10, "Phone number is required").max(15),
-  otp: z.string().length(4, "OTP must be 4 digits"),
+  otp: z.string().regex(/^\d{6}$/, "OTP must be 6 digits"),
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
 });
 
@@ -96,7 +96,7 @@ async function verifyOtpHandler(request: AuthenticatedRequest): Promise<Response
     }
 
     // Verify OTP with MSG91
-    // A 4-digit code has 10,000 values: cap guesses per number for the OTP's
+    // A 6-digit code has 1,000,000 values: still cap guesses per number for the OTP's
     // lifetime, whatever IP or webinar they come from (MSG91 binds the OTP to
     // the number, so a per-webinar key could be bypassed by switching IDs).
     const attempts = await getStore().checkRateLimit(

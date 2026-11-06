@@ -59,7 +59,7 @@ Promote the second account to co-host **while the meeting is running** and don't
 Create three webinars, one each with registration method **Google**, **Phone** and **Either**.
 
 - [ ] The registration method can't be changed after the webinar is created.
-- [ ] **Phone** webinar: an Indian number receives a 4-digit OTP by SMS; the code is entered in the same dialog.
+- [ ] **Phone** webinar: an Indian number receives a 6-digit OTP by SMS; the code is entered in the same dialog.
 - [ ] Resend stays disabled for 30 s after sending.
 - [ ] A wrong OTP shows an error; the right OTP completes registration.
 - [ ] A number on the pre-approved list joins straight away.

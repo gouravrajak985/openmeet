@@ -45,7 +45,7 @@ const registrationMethodLabel = {
 const joinHint = {
   google: "Participants sign in with Google, register, and wait for your approval.",
   phone:
-    "Participants verify an Indian mobile number with a 4-digit OTP, then wait for your approval.",
+    "Participants verify an Indian mobile number with a 6-digit OTP, then wait for your approval.",
   either: "Participants choose Google sign-in or a phone OTP, then wait for your approval.",
 } as const;
 

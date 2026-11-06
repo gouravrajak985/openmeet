@@ -15,12 +15,21 @@ import { ConferenceRoomType, JoinType, StatusType } from "@/server/types/confere
 import { AllowlistType } from "@/server/models/webinar-allowlist";
 import { normalizePhone } from "@/server/utils/msg91";
 
+/** Import limits per request: thousands of entries, but not unbounded. */
+const MAX_IMPORT_ENTRIES = 20000;
+const MAX_IMPORT_CHARS = 1_000_000;
+
 const importAllowlistSchema = z.object({
   type: z.enum(["email", "phone"]),
   // Pasted text (comma/newline separated) or an already split list.
+  // Bounded so one request can't make the server parse or insert an
+  // unbounded amount of data.
   values: z.union([
-    z.string().min(1, "Values are required"),
-    z.array(z.string()).min(1, "Values are required"),
+    z.string().min(1, "Values are required").max(MAX_IMPORT_CHARS, "Paste at most 1 MB at once"),
+    z
+      .array(z.string().max(320))
+      .min(1, "Values are required")
+      .max(MAX_IMPORT_ENTRIES, `Add at most ${MAX_IMPORT_ENTRIES} entries at once`),
   ]),
 });
 
@@ -87,10 +96,9 @@ async function getAllowlistHandler(request: UserAuthenticatedRequest): Promise<R
       const docs = await WebinarAllowlistDao.getEntries(
         webinarId,
         entriesParam === "email" ? AllowlistType.Email : AllowlistType.Phone,
+        MAX_LISTED_ENTRIES,
       );
-      entries = docs
-        .slice(0, MAX_LISTED_ENTRIES)
-        .map((doc) => ({ value: doc.value, createdAt: doc.createdAt }));
+      entries = docs.map((doc) => ({ value: doc.value, createdAt: doc.createdAt }));
     }
 
     return ApiResponse.success({
@@ -151,6 +159,9 @@ async function importAllowlistHandler(request: UserAuthenticatedRequest): Promis
     const parsedValues = parseValues(values, type);
     if (parsedValues.length === 0) {
       throw new ApiError(`No valid ${type}s found in the input`, 400);
+    }
+    if (parsedValues.length > MAX_IMPORT_ENTRIES) {
+      throw new ApiError(`Add at most ${MAX_IMPORT_ENTRIES} entries at once`, 400);
     }
 
     // Add to allowlist

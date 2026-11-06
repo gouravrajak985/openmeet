@@ -1026,9 +1026,11 @@ test("allowlist GET ?entries lists one type's entries for the host", async () =>
   s.add(mock.method(ConferenceRoomDao, "getConferenceRoom", async () => webinar()));
   s.add(mock.method(WebinarAllowlistDao, "getStats", async () => ({ emails: 1, phones: 2 })));
   let askedType;
+  let askedLimit;
   s.add(
-    mock.method(WebinarAllowlistDao, "getEntries", async (_w, type) => {
+    mock.method(WebinarAllowlistDao, "getEntries", async (_w, type, limit) => {
       askedType = type;
+      askedLimit = limit;
       return [
         { value: "9876543210", createdAt: new Date("2026-11-06T10:00:00Z") },
         { value: "9123456789", createdAt: new Date("2026-11-06T09:00:00Z") },
@@ -1041,6 +1043,7 @@ test("allowlist GET ?entries lists one type's entries for the host", async () =>
       await allowlistRoute.GET(allowlistRequest("GET", cookie, undefined, "?entries=phone"))
     ).json();
     assert.equal(askedType, "phone");
+    assert.equal(askedLimit, 20000, "the cap is applied in the database query");
     assert.deepEqual(
       data.entries.map((e) => e.value),
       ["9876543210", "9123456789"],
@@ -1080,6 +1083,26 @@ test("allowlist DELETE ?type&value removes one entry (phones normalised), 404 wh
     );
     assert.equal(missing.status, 404);
     assert.equal(clearAll.mock.callCount(), 0, "a single delete never clears the list");
+  } finally {
+    s.restore();
+  }
+});
+
+test("allowlist import refuses oversized requests before touching the database", async () => {
+  const s = stubs();
+  stubUser(s);
+  s.add(mock.method(ConferenceRoomDao, "getConferenceRoom", async () => webinar()));
+  const add = s.add(mock.method(WebinarAllowlistDao, "addEntries", async () => 0));
+  try {
+    const cookie = await sessionCookie("host-user");
+    const tooMany = Array.from({ length: 20001 }, (_, i) => `9${String(i).padStart(9, "0")}`);
+    for (const values of [tooMany, tooMany.join("\n"), "9".repeat(1_000_001)]) {
+      const response = await allowlistRoute.POST(
+        allowlistRequest("POST", cookie, { type: "phone", values }),
+      );
+      assert.equal(response.status, 400);
+    }
+    assert.equal(add.mock.callCount(), 0);
   } finally {
     s.restore();
   }

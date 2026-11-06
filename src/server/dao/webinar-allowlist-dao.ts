@@ -108,13 +108,17 @@ export class WebinarAllowlistDao {
   static async getEntries(
     webinarId: string,
     type?: AllowlistType,
-  ): Promise<IWebinarAllowlistDocument[]> {
+    limit?: number,
+  ): Promise<Pick<IWebinarAllowlistDocument, "value" | "createdAt">[]> {
     await dbConnect();
     const filter: { webinarId: string; type?: AllowlistType } = { webinarId };
     if (type) {
       filter.type = type;
     }
-    return await WebinarAllowlist.find(filter).sort({ createdAt: -1 });
+    // The limit is applied by the database, so a huge list is never loaded whole.
+    const query = WebinarAllowlist.find(filter).sort({ createdAt: -1 }).select("value createdAt");
+    if (limit) query.limit(limit);
+    return await query.lean<Pick<IWebinarAllowlistDocument, "value" | "createdAt">[]>();
   }
 
   /**

@@ -43,12 +43,24 @@ interface MeetResult {
   startUrl: string;
   joinUrl: string;
   joinType?: "anonymous" | "registered";
+  registrationMethod?: "google" | "phone" | "either";
 }
 
 /** What the session type is called in the UI. */
-function sessionLabel(type: "meet" | "webinar", joinType?: string | null): string {
+function sessionLabel(
+  type: "meet" | "webinar",
+  joinType?: string | null,
+  registrationMethod?: string | null,
+): string {
   if (type !== "webinar") return "Meet";
-  return joinType === "registered" ? "Webinar (registration)" : "Webinar";
+  if (joinType !== "registered") return "Webinar";
+  const via =
+    registrationMethod === "phone"
+      ? "phone"
+      : registrationMethod === "either"
+        ? "Google or phone"
+        : "Google";
+  return `Webinar (${via} sign-up)`;
 }
 
 interface MeetHistoryItem {
@@ -56,6 +68,7 @@ interface MeetHistoryItem {
   roomId: string;
   type: "meet" | "webinar";
   joinType?: "anonymous" | "registered" | null;
+  registrationMethod?: "google" | "phone" | "either" | null;
   status: "scheduled" | "active" | "ended";
   createdAt: string;
   startedAt: string | null;
@@ -177,7 +190,11 @@ export default function DashboardClient({ session }: DashboardClientProps) {
         throw new Error(data.error || data.message || `Failed to create ${type}`);
       }
 
-      setCreatedMeet({ ...data.data, joinType: isWebinar ? joinType : undefined });
+      setCreatedMeet({
+        ...data.data,
+        joinType: isWebinar ? joinType : undefined,
+        registrationMethod: isWebinar && joinType === "registered" ? registrationMethod : undefined,
+      });
       window.scrollTo({ top: 0, behavior: "smooth" });
       setShowWebinarModal(false);
       toast.success(`${isWebinar ? "Webinar" : "Meet"} created successfully!`);
@@ -530,7 +547,12 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                 <div className="flex items-center gap-2 text-md-primary">
                   <CheckCircle className="w-5 h-5 shrink-0" />
                   <h2 id="created-title" className="text-lg sm:text-xl font-bold">
-                    {sessionLabel(createdMeet.type, createdMeet.joinType)} is ready
+                    {sessionLabel(
+                      createdMeet.type,
+                      createdMeet.joinType,
+                      createdMeet.registrationMethod,
+                    )}{" "}
+                    is ready
                   </h2>
                 </div>
                 <p className="mt-1 text-sm text-md-on-surface-variant">
@@ -675,7 +697,9 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                           ) : (
                             <Video className="w-3 h-3" />
                           )}
-                          <span>{sessionLabel(meet.type, meet.joinType)}</span>
+                          <span>
+                            {sessionLabel(meet.type, meet.joinType, meet.registrationMethod)}
+                          </span>
                         </div>
 
                         {/* Status Badge */}

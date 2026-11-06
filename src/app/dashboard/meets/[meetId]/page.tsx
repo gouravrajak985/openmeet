@@ -26,6 +26,7 @@ interface MeetDetails {
   roomId: string;
   type: "meet" | "webinar";
   joinType?: "anonymous" | "registered" | null;
+  registrationMethod?: "google" | "phone" | "either" | null;
   status: "scheduled" | "active" | "ended";
   startUrl: string;
   joinUrl: string;
@@ -33,6 +34,20 @@ interface MeetDetails {
   startedAt: string | null;
   endedAt: string | null;
 }
+
+/** How attendees register for a registered webinar (no value: Google, older webinars). */
+const registrationMethodLabel = {
+  google: "Google sign-in",
+  phone: "Phone OTP (+91)",
+  either: "Google or phone OTP",
+} as const;
+
+const joinHint = {
+  google: "Participants sign in with Google, register, and wait for your approval.",
+  phone:
+    "Participants verify an Indian mobile number with a 4-digit OTP, then wait for your approval.",
+  either: "Participants choose Google sign-in or a phone OTP, then wait for your approval.",
+} as const;
 
 const statusConfig = {
   scheduled: { label: "Scheduled", color: "bg-yellow-500/20 text-yellow-400", icon: Clock },
@@ -170,6 +185,7 @@ export default function MeetDetailPage() {
   const StatusIcon = status.icon;
   const isWebinar = meet.type === "webinar";
   const isRegistered = isWebinar && meet.joinType === "registered";
+  const registrationMethod = meet.registrationMethod ?? "google";
   const TypeIcon = isWebinar ? Radio : Video;
   const typeLabel = isWebinar ? "Webinar" : "Meet";
 
@@ -185,7 +201,7 @@ export default function MeetDetailPage() {
       key: "joinUrl",
       label: "Participant join link",
       hint: isRegistered
-        ? "Participants sign in with Google, register, and wait for your approval."
+        ? `${joinHint[registrationMethod]} People on your pre-approved list join straight away.`
         : "Anyone with this link can join by entering their name.",
       value: meet.joinUrl,
       openable: false,
@@ -273,7 +289,12 @@ export default function MeetDetailPage() {
               </span>
               <span className="text-xs text-md-on-surface-variant">
                 {typeLabel}
-                {isWebinar && ` · ${isRegistered ? "Registration required" : "Anonymous join"}`}
+                {isWebinar &&
+                  ` · ${
+                    isRegistered
+                      ? `Registration by ${registrationMethodLabel[registrationMethod]}`
+                      : "Anonymous join"
+                  }`}
               </span>
             </div>
             <button
@@ -383,7 +404,15 @@ export default function MeetDetailPage() {
                   <div className="flex justify-between gap-3">
                     <dt className="text-md-on-surface-variant">Join</dt>
                     <dd className="text-md-on-surface">
-                      {isRegistered ? "Registration required" : "Anonymous"}
+                      {isRegistered ? "Registration required" : "Anyone with the link"}
+                    </dd>
+                  </div>
+                )}
+                {isRegistered && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-md-on-surface-variant">Registration</dt>
+                    <dd className="text-md-on-surface text-right">
+                      {registrationMethodLabel[registrationMethod]}
                     </dd>
                   </div>
                 )}

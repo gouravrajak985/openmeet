@@ -31,6 +31,7 @@ async function listMeetsHandler(request: UserAuthenticatedRequest): Promise<Resp
       roomId: session.roomId,
       type: session.type,
       joinType: session.joinType,
+      registrationMethod: session.registrationMethod ?? null,
       status: session.status,
       createdAt: session.createdAt,
       startedAt: session.startedAt,

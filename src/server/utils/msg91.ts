@@ -61,7 +61,7 @@ export async function sendOtp(phone: string): Promise<{ success: boolean; error?
     url.searchParams.set("template_id", config.MSG91_TEMPLATE_ID!);
     url.searchParams.set("mobile", mobile);
     url.searchParams.set("otp_expiry", String(config.OTP_EXPIRY_MINUTES));
-    url.searchParams.set("otp_length", "4");
+    url.searchParams.set("otp_length", "6");
 
     const res = await fetch(url.toString(), {
       method: "POST",

@@ -152,7 +152,7 @@ test("only valid Indian mobile numbers are accepted", () => {
 // MSG91 client
 // ============================================================================
 
-test("sendOtp calls MSG91 with +91, a 4-digit OTP, the template and the auth key", async () => {
+test("sendOtp calls MSG91 with +91, a 6-digit OTP, the template and the auth key", async () => {
   const s = stubs();
   const calls = stubMsg91(s);
   try {
@@ -160,7 +160,7 @@ test("sendOtp calls MSG91 with +91, a 4-digit OTP, the template and the auth key
     assert.equal(calls.length, 1);
     assert.match(calls[0].path, /\/api\/v5\/otp$/);
     assert.equal(calls[0].params.mobile, `91${PHONE}`);
-    assert.equal(calls[0].params.otp_length, "4");
+    assert.equal(calls[0].params.otp_length, "6");
     assert.equal(calls[0].params.template_id, "test-template");
     assert.equal(calls[0].params.otp_expiry, "5");
     assert.equal(calls[0].options.headers.authkey, "test-msg91-key");
@@ -174,9 +174,9 @@ test("verifyOtp succeeds only when MSG91 answers success", async () => {
     const s = stubs();
     const calls = stubMsg91(s, { otpOk });
     try {
-      const result = await msg91.verifyOtp(PHONE, "1234");
+      const result = await msg91.verifyOtp(PHONE, "123456");
       assert.equal(result.success, otpOk);
-      assert.equal(calls[0].params.otp, "1234");
+      assert.equal(calls[0].params.otp, "123456");
       assert.equal(calls[0].params.mobile, `91${PHONE}`);
     } finally {
       s.restore();
@@ -189,7 +189,7 @@ test("MSG91 network failures and invalid numbers fail closed without throwing", 
   s.add(mock.method(global, "fetch", async () => Promise.reject(new Error("ECONNRESET"))));
   try {
     assert.equal((await msg91.sendOtp(PHONE)).success, false);
-    assert.equal((await msg91.verifyOtp(PHONE, "1234")).success, false);
+    assert.equal((await msg91.verifyOtp(PHONE, "123456")).success, false);
     assert.equal((await msg91.sendOtp("12345")).success, false);
   } finally {
     s.restore();
@@ -201,7 +201,7 @@ test("phone OTP endpoints answer 503 when MSG91 is not configured", async () => 
   config.MSG91_AUTH_KEY = undefined;
   try {
     assert.equal((await sendOtp({ phone: PHONE })).status, 503);
-    assert.equal((await verify({ phone: PHONE, otp: "1234", name: "Asha" })).status, 503);
+    assert.equal((await verify({ phone: PHONE, otp: "123456", name: "Asha" })).status, 503);
   } finally {
     config.MSG91_AUTH_KEY = original;
   }
@@ -238,7 +238,7 @@ test("phone routes read the webinar ID from the URL, not the word 'webinar'", as
   );
   try {
     await sendOtp({ phone: PHONE });
-    await verify({ phone: PHONE, otp: "1234", name: "Asha" });
+    await verify({ phone: PHONE, otp: "123456", name: "Asha" });
     await session();
     assert.ok(lookups.length >= 3);
     assert.ok(
@@ -333,7 +333,7 @@ test("verify: a pre-approved phone is approved and gets a join token right away"
     }),
   );
   try {
-    const response = await verify({ phone: "+91 98765 43210", otp: "1234", name: " Asha " });
+    const response = await verify({ phone: "+91 98765 43210", otp: "123456", name: " Asha " });
     assert.equal(response.status, 200);
     const { data } = await response.json();
     assert.equal(data.status, "approved");
@@ -378,7 +378,7 @@ test("verify: a phone not on the list is saved as pending without a token", asyn
     }),
   );
   try {
-    const response = await verify({ phone: PHONE, otp: "1234", name: "Asha" });
+    const response = await verify({ phone: PHONE, otp: "123456", name: "Asha" });
     const { data } = await response.json();
     assert.equal(response.status, 200);
     assert.equal(data.status, "pending");
@@ -407,7 +407,7 @@ test("verify: no list at all means every phone registration is pending", async (
     ),
   );
   try {
-    const { data } = await (await verify({ phone: PHONE, otp: "1234", name: "Asha" })).json();
+    const { data } = await (await verify({ phone: PHONE, otp: "123456", name: "Asha" })).json();
     assert.equal(data.status, "pending");
   } finally {
     s.restore();
@@ -423,7 +423,7 @@ test("verify: a wrong OTP is rejected and nothing is saved", async () => {
     mock.method(WebinarRegistrationDao, "createRegistration", async () => registration()),
   );
   try {
-    assert.equal((await verify({ phone: PHONE, otp: "0000", name: "Asha" })).status, 400);
+    assert.equal((await verify({ phone: PHONE, otp: "000000", name: "Asha" })).status, 400);
     assert.equal(create.mock.callCount(), 0);
     assert.equal(jar.size, 0);
   } finally {
@@ -431,15 +431,16 @@ test("verify: a wrong OTP is rejected and nothing is saved", async () => {
   }
 });
 
-test("verify: OTP must be 4 digits and a name is required", async () => {
+test("verify: OTP must be 6 digits and a name is required", async () => {
   const s = stubs();
   const calls = stubMsg91(s);
   try {
     for (const body of [
-      { phone: PHONE, otp: "123", name: "Asha" },
       { phone: PHONE, otp: "12345", name: "Asha" },
-      { phone: PHONE, otp: "1234", name: "" },
-      { phone: PHONE, otp: "1234" },
+      { phone: PHONE, otp: "1234567", name: "Asha" },
+      { phone: PHONE, otp: "12a456", name: "Asha" },
+      { phone: PHONE, otp: "123456", name: "" },
+      { phone: PHONE, otp: "123456" },
     ]) {
       assert.equal((await verify(body)).status, 400, JSON.stringify(body));
     }
@@ -468,7 +469,7 @@ test("verify: the same phone cannot register twice; returning users keep their s
       mock.method(WebinarRegistrationDao, "createRegistration", async () => registration()),
     );
     try {
-      const response = await verify({ phone: PHONE, otp: "1234", name: "Someone Else" });
+      const response = await verify({ phone: PHONE, otp: "123456", name: "Someone Else" });
       assert.equal(response.status, expected, status);
       assert.equal(create.mock.callCount(), 0, "no second registration");
       if (status === "approved") {
@@ -495,7 +496,7 @@ test("verify refuses webinars that don't allow phone registration", async () => 
     ),
   );
   try {
-    assert.equal((await verify({ phone: PHONE, otp: "1234", name: "Asha" })).status, 400);
+    assert.equal((await verify({ phone: PHONE, otp: "123456", name: "Asha" })).status, 400);
     assert.equal(calls.length, 0, "OTP is not even checked");
   } finally {
     s.restore();
@@ -976,7 +977,7 @@ test("OTP guessing is capped per phone number, and SMS sends are throttled", asy
     }),
   );
   try {
-    assert.equal((await verify({ phone: PHONE, otp: "1234", name: "Asha" })).status, 429);
+    assert.equal((await verify({ phone: PHONE, otp: "123456", name: "Asha" })).status, 429);
     assert.equal((await sendOtp({ phone: PHONE })).status, 429);
     assert.equal(calls.length, 0, "MSG91 is not called once the limit is hit");
     const verifyKey = keys.find((k) => k.key.startsWith("otp-verify:"));

@@ -31,7 +31,6 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
     layoutMode: selectedLayoutMode,
     pinnedParticipantIds,
     togglePinParticipant,
-    videoEnhancement,
     meetDetails,
   } = useMeetingStore();
   const layoutMode = effectiveLayoutMode(selectedLayoutMode, meetDetails?.type === "webinar");
@@ -240,7 +239,6 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
                 tileWidth={item.width}
                 tileHeight={item.height}
                 updateKey={updateKey}
-                enhanceVideo={videoEnhancement}
               />
             </LayoutAnimator>
           );

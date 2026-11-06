@@ -23,9 +23,6 @@ import {
 } from "lucide-react";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { getAvatarUrl } from "@/lib/avatar";
-import dynamic from "next/dynamic";
-// The WebGL enhancer only loads when someone turns enhancement on.
-const VideoEnhancer = dynamic(() => import("./VideoEnhancer"), { ssr: false });
 
 interface ParticipantTileProps {
   participant: Participant;
@@ -39,7 +36,6 @@ interface ParticipantTileProps {
   updateKey?: number;
   tileWidth?: number;
   tileHeight?: number;
-  enhanceVideo?: boolean;
 }
 
 function ParticipantTile({
@@ -52,7 +48,6 @@ function ParticipantTile({
   onPinToggle,
   tileWidth,
   tileHeight,
-  enhanceVideo = false,
 }: ParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const tileRef = useRef<HTMLDivElement | null>(null);
@@ -88,43 +83,15 @@ function ParticipantTile({
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
-  // Fix adaptive streaming when VideoEnhancer hides the actual video element.
-  // Manually set video quality/dimensions so LiveKit sends appropriate quality.
+  // In fullscreen, ask for the top simulcast layer; otherwise adaptive
+  // streaming picks the layer that fits the tile.
   useEffect(() => {
-    if (isLocal || !videoTrack) return;
-
-    // Find the video publication for this track
+    if (isLocal || !videoTrack || !isFullscreen) return;
     const pub = Array.from(participant.videoTrackPublications.values()).find(
       (p) => p.track === videoTrack,
     ) as RemoteTrackPublication | undefined;
-
-    if (!pub || !pub.setVideoDimensions) return;
-
-    // Determine target dimensions based on tile size and fullscreen state
-    let width = tileWidth || 640;
-    let height = tileHeight || 480;
-
-    if (isFullscreen) {
-      // Request full quality in fullscreen
-      width = window.screen.width;
-      height = window.screen.height;
-    } else if (pinned) {
-      // Pinned tiles are typically larger
-      width = Math.max(width, 1280);
-      height = Math.max(height, 720);
-    }
-
-    // When enhanceVideo is true, the video element is hidden so adaptive streaming
-    // can't detect the display size. We manually set dimensions.
-    if (enhanceVideo) {
-      pub.setVideoDimensions({ width, height });
-    }
-
-    // Also set quality hint for fullscreen
-    if (isFullscreen && pub.setVideoQuality) {
-      pub.setVideoQuality(VideoQuality.HIGH);
-    }
-  }, [videoTrack, participant, isLocal, tileWidth, tileHeight, isFullscreen, pinned, enhanceVideo]);
+    pub?.setVideoQuality?.(VideoQuality.HIGH);
+  }, [videoTrack, participant, isLocal, isFullscreen]);
 
   // Determine tile size mode for responsive styling
   const isCompact = (tileWidth && tileWidth < 180) || (tileHeight && tileHeight < 140);
@@ -358,20 +325,8 @@ function ParticipantTile({
         style={{ imageRendering: "auto" }}
         className={`w-full h-full object-cover ${
           isLocal ? "transform -scale-x-100" : ""
-        } ${videoMuted || !videoTrack || !isVideoLive || isVirtual || enhanceVideo ? "hidden" : ""}`}
+        } ${videoMuted || !videoTrack || !isVideoLive || isVirtual ? "hidden" : ""}`}
       />
-
-      {/* WebGL enhanced video overlay */}
-      {enhanceVideo && videoTrack && !videoMuted && !isVirtual && (
-        <VideoEnhancer
-          videoTrack={videoTrack}
-          isLocal={isLocal}
-          enabled={isVideoLive}
-          sharpness={0.6}
-          clarity={0.35}
-          className="absolute inset-0"
-        />
-      )}
 
       {/* Avatar placeholder (camera off, or warming up before first frame) */}
       {(videoMuted || !videoTrack || !isVideoLive || isVirtual) && (
@@ -510,8 +465,7 @@ function sameTileProps(prev: ParticipantTileProps, next: ParticipantTileProps) {
     prev.isVirtual === next.isVirtual &&
     prev.pinned === next.pinned &&
     prev.tileWidth === next.tileWidth &&
-    prev.tileHeight === next.tileHeight &&
-    prev.enhanceVideo === next.enhanceVideo
+    prev.tileHeight === next.tileHeight
   );
 }
 

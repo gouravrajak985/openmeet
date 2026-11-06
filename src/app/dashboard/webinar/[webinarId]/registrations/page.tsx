@@ -12,12 +12,12 @@ import {
   CheckCircle,
   XCircle,
   RefreshCw,
-  Upload,
+  ListChecks,
   Phone,
   Mail,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
+import AllowlistManager from "@/components/dashboard/AllowlistManager";
 
 interface Registration {
   id: string;
@@ -60,11 +60,8 @@ export default function RegistrationsPage() {
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
 
-  // Allowlist state
-  const [showAllowlistModal, setShowAllowlistModal] = useState(false);
-  const [allowlistType, setAllowlistType] = useState<"email" | "phone">("email");
-  const [allowlistText, setAllowlistText] = useState("");
-  const [isImportingAllowlist, setIsImportingAllowlist] = useState(false);
+  // Pre-approved list window
+  const [showAllowlist, setShowAllowlist] = useState(false);
 
   const fetchRegistrations = useCallback(async () => {
     try {
@@ -90,37 +87,6 @@ export default function RegistrationsPage() {
       setIsLoading(false);
     }
   }, [webinarId, filter]);
-
-  const handleImportAllowlist = async () => {
-    const lines = allowlistText
-      .split(/[\n,;]+/)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
-    if (lines.length === 0) {
-      toast.error("Please enter at least one email or phone number");
-      return;
-    }
-    setIsImportingAllowlist(true);
-    try {
-      const res = await fetch(`/api/webinar/${webinarId}/allowlist`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ type: allowlistType, values: lines }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || data.error || "Failed to import");
-      }
-      toast.success(`Added ${data.data.added} to allowlist`);
-      setShowAllowlistModal(false);
-      setAllowlistText("");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to import allowlist");
-    } finally {
-      setIsImportingAllowlist(false);
-    }
-  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -262,12 +228,12 @@ export default function RegistrationsPage() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <button
-              onClick={() => setShowAllowlistModal(true)}
+              onClick={() => setShowAllowlist(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-md-surface-container hover:bg-md-surface-container-high border border-md-outline-variant rounded-lg text-sm font-medium text-md-on-surface transition-colors"
-              title="Import pre-approved list"
+              title="View and edit the pre-approved list"
             >
-              <Upload className="w-4 h-4" />
-              <span className="hidden sm:inline">Import Allowlist</span>
+              <ListChecks className="w-4 h-4" />
+              <span className="hidden sm:inline">Pre-approved list</span>
             </button>
             <button
               onClick={fetchRegistrations}
@@ -420,87 +386,12 @@ export default function RegistrationsPage() {
         </div>
       </div>
 
-      {/* Allowlist Import Modal */}
-      {showAllowlistModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl w-full max-w-lg">
-            <div className="flex items-center justify-between p-4 border-b border-md-outline-variant">
-              <h2 className="text-lg font-semibold text-md-on-surface">Import Pre-Approved List</h2>
-              <button
-                onClick={() => setShowAllowlistModal(false)}
-                className="p-1 hover:bg-md-surface-container-high rounded-lg"
-              >
-                <X className="w-5 h-5 text-md-on-surface-variant" />
-              </button>
-            </div>
-            <div className="p-4 space-y-4">
-              <p className="text-sm text-md-on-surface-variant">
-                Add emails or phone numbers that will be automatically approved when they register.
-              </p>
-
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setAllowlistType("email")}
-                  className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    allowlistType === "email"
-                      ? "bg-md-primary text-md-on-primary"
-                      : "bg-md-surface-container-high text-md-on-surface border border-md-outline-variant"
-                  }`}
-                >
-                  <Mail className="w-4 h-4 inline mr-1.5" />
-                  Emails
-                </button>
-                <button
-                  onClick={() => setAllowlistType("phone")}
-                  className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    allowlistType === "phone"
-                      ? "bg-md-primary text-md-on-primary"
-                      : "bg-md-surface-container-high text-md-on-surface border border-md-outline-variant"
-                  }`}
-                >
-                  <Phone className="w-4 h-4 inline mr-1.5" />
-                  Phone Numbers
-                </button>
-              </div>
-
-              <div>
-                <label className="text-sm text-md-on-surface-variant mb-1 block">
-                  {allowlistType === "email"
-                    ? "Paste emails (one per line or comma-separated)"
-                    : "Paste phone numbers (10 digits, one per line or comma-separated)"}
-                </label>
-                <textarea
-                  value={allowlistText}
-                  onChange={(e) => setAllowlistText(e.target.value)}
-                  placeholder={
-                    allowlistType === "email"
-                      ? "user1@example.com\nuser2@example.com"
-                      : "9876543210\n9123456789"
-                  }
-                  rows={6}
-                  className="w-full px-4 py-3 bg-md-surface border border-md-outline-variant rounded-lg text-md-on-surface placeholder:text-md-on-surface-variant/50 focus:outline-none focus:border-md-primary resize-none font-mono text-sm"
-                />
-              </div>
-
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setShowAllowlistModal(false)}
-                  className="flex-1 px-4 py-3 border border-md-outline-variant rounded-full text-md-on-surface font-medium hover:bg-md-surface-container-high transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleImportAllowlist}
-                  disabled={isImportingAllowlist || !allowlistText.trim()}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 bg-md-primary text-md-on-primary rounded-full font-medium hover:opacity-90 transition-colors disabled:opacity-50"
-                >
-                  {isImportingAllowlist && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {isImportingAllowlist ? "Importing..." : "Import"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {showAllowlist && (
+        <AllowlistManager
+          webinarId={webinarId}
+          readOnly={webinarInfo?.status === "ended"}
+          onClose={() => setShowAllowlist(false)}
+        />
       )}
     </div>
   );

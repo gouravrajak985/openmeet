@@ -17,8 +17,15 @@ import { normalizePhone } from "@/server/utils/msg91";
 
 const importAllowlistSchema = z.object({
   type: z.enum(["email", "phone"]),
-  values: z.string().min(1, "Values are required"),
+  // Pasted text (comma/newline separated) or an already split list.
+  values: z.union([
+    z.string().min(1, "Values are required"),
+    z.array(z.string()).min(1, "Values are required"),
+  ]),
 });
+
+/** Most entries returned when listing one type (the list view loads them all). */
+const MAX_LISTED_ENTRIES = 20000;
 
 function getWebinarIdFromPath(request: UserAuthenticatedRequest): string | null {
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
@@ -29,9 +36,9 @@ function getWebinarIdFromPath(request: UserAuthenticatedRequest): string | null 
 /**
  * Parse comma/newline separated values into an array.
  */
-function parseValues(values: string, type: "email" | "phone"): string[] {
-  const items = values
-    .split(/[,\n\r]+/)
+function parseValues(values: string | string[], type: "email" | "phone"): string[] {
+  const items = (Array.isArray(values) ? values.join("\n") : values)
+    .split(/[,;\n\r]+/)
     .map((v) => v.trim())
     .filter((v) => v.length > 0);
 
@@ -73,9 +80,24 @@ async function getAllowlistHandler(request: UserAuthenticatedRequest): Promise<R
     // Get stats
     const stats = await WebinarAllowlistDao.getStats(webinarId);
 
+    // ?entries=email|phone lists that type's entries, newest first.
+    const entriesParam = new URL(request.url).searchParams.get("entries");
+    let entries: { value: string; createdAt: Date }[] | undefined;
+    if (entriesParam === "email" || entriesParam === "phone") {
+      const docs = await WebinarAllowlistDao.getEntries(
+        webinarId,
+        entriesParam === "email" ? AllowlistType.Email : AllowlistType.Phone,
+      );
+      entries = docs
+        .slice(0, MAX_LISTED_ENTRIES)
+        .map((doc) => ({ value: doc.value, createdAt: doc.createdAt }));
+    }
+
     return ApiResponse.success({
       stats,
       registrationMethod: webinar.registrationMethod,
+      status: webinar.status,
+      ...(entries ? { entries } : {}),
     });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to get allowlist");
@@ -186,8 +208,20 @@ async function clearAllowlistHandler(request: UserAuthenticatedRequest): Promise
     const url = new URL(request.url);
     const typeParam = url.searchParams.get("type");
 
+    const valueParam = url.searchParams.get("value");
+
     let deletedCount: number;
-    if (typeParam === "email") {
+    if (valueParam && (typeParam === "email" || typeParam === "phone")) {
+      // Remove one entry; phones are stored as 10 digits.
+      const value = typeParam === "phone" ? normalizePhone(valueParam) : valueParam;
+      const removed = await WebinarAllowlistDao.removeEntry(
+        webinarId,
+        typeParam === "email" ? AllowlistType.Email : AllowlistType.Phone,
+        value,
+      );
+      if (!removed) throw new ApiError("That entry is not on the list", 404);
+      deletedCount = 1;
+    } else if (typeParam === "email") {
       deletedCount = await WebinarAllowlistDao.clearByType(webinarId, AllowlistType.Email);
     } else if (typeParam === "phone") {
       deletedCount = await WebinarAllowlistDao.clearByType(webinarId, AllowlistType.Phone);

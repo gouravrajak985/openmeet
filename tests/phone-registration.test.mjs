@@ -993,3 +993,94 @@ test("phone numbers are masked in logs", () => {
   assert.equal(msg91.maskPhone("9876543210"), "********10");
   assert.equal(msg91.maskPhone("+91 98765 43210"), "**********10");
 });
+
+test("allowlist import accepts an already split list as well as pasted text", async () => {
+  const s = stubs();
+  stubUser(s);
+  s.add(mock.method(ConferenceRoomDao, "getConferenceRoom", async () => webinar()));
+  s.add(mock.method(WebinarAllowlistDao, "getStats", async () => ({ emails: 0, phones: 2 })));
+  let received;
+  s.add(
+    mock.method(WebinarAllowlistDao, "addEntries", async (_w, _t, values) => {
+      received = values;
+      return values.length;
+    }),
+  );
+  try {
+    const response = await allowlistRoute.POST(
+      allowlistRequest("POST", await sessionCookie("host-user"), {
+        type: "phone",
+        values: ["+91 98765 43210", "09123456789", "nope"],
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(received, ["9876543210", "9123456789"]);
+  } finally {
+    s.restore();
+  }
+});
+
+test("allowlist GET ?entries lists one type's entries for the host", async () => {
+  const s = stubs();
+  stubUser(s);
+  s.add(mock.method(ConferenceRoomDao, "getConferenceRoom", async () => webinar()));
+  s.add(mock.method(WebinarAllowlistDao, "getStats", async () => ({ emails: 1, phones: 2 })));
+  let askedType;
+  s.add(
+    mock.method(WebinarAllowlistDao, "getEntries", async (_w, type) => {
+      askedType = type;
+      return [
+        { value: "9876543210", createdAt: new Date("2026-11-06T10:00:00Z") },
+        { value: "9123456789", createdAt: new Date("2026-11-06T09:00:00Z") },
+      ];
+    }),
+  );
+  try {
+    const cookie = await sessionCookie("host-user");
+    const { data } = await (
+      await allowlistRoute.GET(allowlistRequest("GET", cookie, undefined, "?entries=phone"))
+    ).json();
+    assert.equal(askedType, "phone");
+    assert.deepEqual(
+      data.entries.map((e) => e.value),
+      ["9876543210", "9123456789"],
+    );
+    assert.deepEqual(data.stats, { emails: 1, phones: 2 });
+    // Without ?entries only the counts come back.
+    const plain = (await (await allowlistRoute.GET(allowlistRequest("GET", cookie))).json()).data;
+    assert.equal(plain.entries, undefined);
+  } finally {
+    s.restore();
+  }
+});
+
+test("allowlist DELETE ?type&value removes one entry (phones normalised), 404 when missing", async () => {
+  const s = stubs();
+  stubUser(s);
+  s.add(mock.method(ConferenceRoomDao, "getConferenceRoom", async () => webinar()));
+  s.add(mock.method(WebinarAllowlistDao, "getStats", async () => ({ emails: 0, phones: 1 })));
+  const removed = [];
+  s.add(
+    mock.method(WebinarAllowlistDao, "removeEntry", async (_w, type, value) => {
+      removed.push([type, value]);
+      return value === "9876543210";
+    }),
+  );
+  const clearAll = s.add(mock.method(WebinarAllowlistDao, "clearAll", async () => 9));
+  try {
+    const cookie = await sessionCookie("host-user");
+    const ok = await allowlistRoute.DELETE(
+      allowlistRequest("DELETE", cookie, undefined, "?type=phone&value=%2B91%2098765%2043210"),
+    );
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).data.deleted, 1);
+    assert.deepEqual(removed[0], ["phone", "9876543210"]);
+    const missing = await allowlistRoute.DELETE(
+      allowlistRequest("DELETE", cookie, undefined, "?type=phone&value=9000000000"),
+    );
+    assert.equal(missing.status, 404);
+    assert.equal(clearAll.mock.callCount(), 0, "a single delete never clears the list");
+  } finally {
+    s.restore();
+  }
+});

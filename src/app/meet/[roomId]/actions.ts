@@ -26,6 +26,7 @@ interface PublicMeetDetails {
   status: StatusType;
   type: ConferenceRoomType;
   joinType?: JoinType | null;
+  registrationMethod?: "google" | "phone" | "either" | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;
@@ -279,4 +280,86 @@ export async function checkAuthSession(): Promise<{
     return { authenticated: true, user: data.user };
   }
   return { authenticated: false };
+}
+
+/**
+ * Send OTP for phone registration.
+ */
+export async function sendPhoneOtp(
+  webinarId: string,
+  phone: string,
+): Promise<{ success: boolean; message?: string; data?: { phone: string } }> {
+  const res = await fetch(`/api/webinar/${webinarId}/register/phone/send-otp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ phone }),
+  });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    return {
+      success: false,
+      message: error.message || error.error || `Request failed with status ${res.status}`,
+    };
+  }
+  return res.json();
+}
+
+/**
+ * Verify OTP and complete phone registration.
+ */
+export async function verifyPhoneOtp(
+  webinarId: string,
+  phone: string,
+  otp: string,
+  name: string,
+): Promise<{
+  success: boolean;
+  message?: string;
+  data?: {
+    status: "approved" | "pending";
+    token?: string;
+    name: string;
+    registrationId: string;
+    autoApproved?: boolean;
+  };
+}> {
+  const res = await fetch(`/api/webinar/${webinarId}/register/phone/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ phone, otp, name }),
+  });
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    return {
+      success: false,
+      message: error.message || error.error || `Request failed with status ${res.status}`,
+    };
+  }
+  return res.json();
+}
+
+/**
+ * Check phone session for rejoin.
+ */
+export async function checkPhoneSession(webinarId: string): Promise<{
+  success: boolean;
+  data?: {
+    hasSession: boolean;
+    status?: "approved" | "pending";
+    name?: string;
+    phone?: string;
+    token?: string;
+    reason?: string;
+  };
+}> {
+  const res = await fetch(`/api/webinar/${webinarId}/register/phone/session`, {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    return { success: false };
+  }
+  return res.json();
 }

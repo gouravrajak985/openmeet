@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Participant, RemoteParticipant } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { calculateLayout } from "./layoutEngine";
-import { LayoutParticipant, LayoutScreenShare, LayoutItem } from "./types";
+import { LayoutParticipant, LayoutScreenShare, LayoutItem, effectiveLayoutMode } from "./types";
 import LayoutAnimator from "./LayoutAnimator";
 import ParticipantTile from "../ParticipantTile";
 import ScreenShareTile from "./ScreenShareTile";
@@ -27,8 +27,14 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
 
   // Connect layout store variables
-  const { layoutMode, pinnedParticipantIds, togglePinParticipant, videoEnhancement } =
-    useMeetingStore();
+  const {
+    layoutMode: selectedLayoutMode,
+    pinnedParticipantIds,
+    togglePinParticipant,
+    videoEnhancement,
+    meetDetails,
+  } = useMeetingStore();
+  const layoutMode = effectiveLayoutMode(selectedLayoutMode, meetDetails?.type === "webinar");
   const pinnedSet = useMemo(() => new Set(pinnedParticipantIds), [pinnedParticipantIds]);
 
   // ResizeObserver to track container sizes in real-time

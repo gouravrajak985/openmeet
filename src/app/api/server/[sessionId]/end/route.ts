@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { ApiError, ApiResponse } from "@/server/utils/api-helper";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { ApiResponse } from "@/server/utils/api-helper";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import { runMiddlewares } from "@/server/middleware/run-middlewares";
 import { requestIdMiddleware } from "@/server/middleware/requestid-middleware";
 import { ipRateLimitMiddleware } from "@/server/middleware/ip-rate-limit-middleware";
@@ -12,10 +12,7 @@ import { endSession } from "@/server/services/server/server.services";
 export async function endMeetHandler(request: AuthenticatedRequest) {
   try {
     const { roomId, token } = request.validatedBody as z.infer<typeof endSessionSchema>;
-    const { roomAdmin } = await verifyRoomToken(token, roomId);
-    if (!roomAdmin) {
-      throw new ApiError("Unauthorized: only the host can end the meeting", 403);
-    }
+    await requireRoomAdmin(token, roomId, "Only the host or co-host can end the meeting");
     const updatedMeet = await endSession({ roomId });
     return ApiResponse.success({ meet: updatedMeet });
   } catch (error) {

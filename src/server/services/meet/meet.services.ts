@@ -1,7 +1,13 @@
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { ApiError } from "@/server/utils/api-helper";
 import { ulid } from "ulid";
-import { StatusType, ConferenceRoomType, JoinType, IConferenceRoom } from "@/server/types/conferenceroom.types";
+import {
+  StatusType,
+  ConferenceRoomType,
+  JoinType,
+  RegistrationMethod,
+  IConferenceRoom,
+} from "@/server/types/conferenceroom.types";
 import { logger } from "@/server/utils/logger";
 import { dbConnect } from "../../utils/db-connect";
 import User, { IUserDocument } from "@/server/models/user-model";
@@ -10,6 +16,7 @@ export interface CreateSessionOptions {
   userId: string;
   type: "meet" | "webinar";
   joinType?: "anonymous" | "registered";
+  registrationMethod?: "google" | "phone" | "either";
 }
 
 export interface CreateSessionResult {
@@ -132,7 +139,12 @@ export async function getUserMeets(userId: string): Promise<IConferenceRoom[]> {
  * Creates a session (meet or webinar) for a dashboard user.
  * Deducts coins from user wallet.
  */
-export async function createSession({ userId, type, joinType }: CreateSessionOptions): Promise<CreateSessionResult> {
+export async function createSession({
+  userId,
+  type,
+  joinType,
+  registrationMethod,
+}: CreateSessionOptions): Promise<CreateSessionResult> {
   await dbConnect();
 
   const user = await User.findById(userId);
@@ -157,8 +169,31 @@ export async function createSession({ userId, type, joinType }: CreateSessionOpt
     throw new ApiError("Failed to update user wallet", 500);
   }
 
-  const conferenceType = type === "webinar" ? ConferenceRoomType.Webinar : ConferenceRoomType.Meeting;
-  const sessionJoinType = joinType === "anonymous" ? JoinType.Anonymous : joinType === "registered" ? JoinType.Registered : null;
+  const conferenceType =
+    type === "webinar" ? ConferenceRoomType.Webinar : ConferenceRoomType.Meeting;
+  const sessionJoinType =
+    joinType === "anonymous"
+      ? JoinType.Anonymous
+      : joinType === "registered"
+        ? JoinType.Registered
+        : null;
+
+  // registrationMethod only applies to webinars with registered joinType
+  let sessionRegistrationMethod: RegistrationMethod | null = null;
+  if (
+    conferenceType === ConferenceRoomType.Webinar &&
+    sessionJoinType === JoinType.Registered &&
+    registrationMethod
+  ) {
+    sessionRegistrationMethod =
+      registrationMethod === "google"
+        ? RegistrationMethod.Google
+        : registrationMethod === "phone"
+          ? RegistrationMethod.Phone
+          : registrationMethod === "either"
+            ? RegistrationMethod.Either
+            : null;
+  }
 
   const MAX_ATTEMPTS = 5;
 
@@ -172,6 +207,7 @@ export async function createSession({ userId, type, joinType }: CreateSessionOpt
         status: StatusType.Scheduled,
         type: conferenceType,
         joinType: sessionJoinType,
+        registrationMethod: sessionRegistrationMethod,
         startedAt: null,
         endedAt: null,
         passcode: null,
@@ -207,7 +243,10 @@ export async function createSession({ userId, type, joinType }: CreateSessionOpt
 /**
  * Get user's sessions (both meets and webinars)
  */
-export async function getUserSessions(userId: string, type?: "meet" | "webinar"): Promise<IConferenceRoom[]> {
+export async function getUserSessions(
+  userId: string,
+  type?: "meet" | "webinar",
+): Promise<IConferenceRoom[]> {
   await dbConnect();
 
   const filter: Record<string, unknown> = { createdBy: userId };

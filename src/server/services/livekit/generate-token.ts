@@ -12,9 +12,11 @@ import { participantGrants, isAdminRole } from "./participant-grants";
 export async function generateToken({
   roomId,
   participant,
+  identity: providedIdentity,
 }: {
   roomId: string;
   participant: IParticipant;
+  identity?: string;
 }): Promise<string> {
   const room = await ConferenceRoomDao.getConferenceRoom({ roomId });
   if (!room || room.status === StatusType.Ended) throw new ApiError("Meeting unavailable", 404);
@@ -29,12 +31,14 @@ export async function generateToken({
   }
   if (!member) {
     const scope = isAdminRole(participant.role) ? participant.role : "attendee";
-    const identity = email
-      ? crypto
-          .createHmac("sha256", config.LIVEKIT_API_SECRET)
-          .update(JSON.stringify([roomId, email, scope]))
-          .digest("hex")
-      : crypto.randomUUID();
+    const identity = providedIdentity
+      ? providedIdentity
+      : email
+        ? crypto
+            .createHmac("sha256", config.LIVEKIT_API_SECRET)
+            .update(JSON.stringify([roomId, email, scope]))
+            .digest("hex")
+        : crypto.randomUUID();
     member = await RoomMember.findOneAndUpdate(
       { roomId, identity },
       {

@@ -4,6 +4,7 @@ import {
   ConferenceRoomType,
   IConferenceRoomDocument,
   JoinType,
+  RegistrationMethod,
   StatusType,
 } from "../types/conferenceroom.types";
 
@@ -38,6 +39,11 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
     joinType: {
       type: String,
       enum: Object.values(JoinType),
+      default: null,
+    },
+    registrationMethod: {
+      type: String,
+      enum: Object.values(RegistrationMethod),
       default: null,
     },
     isRecording: {

@@ -10,7 +10,7 @@ import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
 import { ParticipantRole } from "@/types/roles";
 import { isAdminRole, participantPermissions } from "@/server/services/livekit/participant-grants";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import { AuthenticatedRequest } from "@/server/types/auth.types";
 
 const identitySchema = z.string().min(1).max(256);
@@ -53,9 +53,9 @@ export async function updateParticipantAccess(
     const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) throw new ApiError("Room token required", 401);
     // Verify the room token to ensure the request is authorized for the specified room.
-    const verified = await verifyRoomToken(token, roomId);
+    // Authorized by the caller's current role, so mid-meeting co-hosts work.
+    const verified = await requireRoomAdmin(token, roomId, "Host or co-host permission required");
     actor = verified.identity;
-    if (!verified.roomAdmin) throw new ApiError("Room admin permission required", 403);
 
     const body = await request.json().catch(() => null);
 
@@ -112,6 +112,13 @@ export async function updateParticipantAccess(
 
     if (kind === "cohost" && member.role === ParticipantRole.HOST)
       throw new ApiError("Cannot change the host's role", 403);
+
+    // Chat blocks follow the remove rule: never the host, and only the host
+    // may block a co-host.
+    if (kind === "chat" && isAdminRole(member.role)) {
+      if (member.role === ParticipantRole.HOST || caller.role !== ParticipantRole.HOST)
+        throw new ApiError("Only the host can block a co-host from chat", 403);
+    }
 
     const service = new RoomServiceClient(
       config.LIVEKIT_URL.replace(/^wss:/, "https:").replace(/^ws:/, "http:"),

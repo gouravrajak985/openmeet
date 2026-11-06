@@ -39,3 +39,15 @@ export interface LayoutEngineParams {
   viewportHeight: number;
   mode: LayoutMode;
 }
+
+/** Webinars offer only these layouts; Presenter is their default. */
+export const WEBINAR_LAYOUT_MODES: readonly LayoutMode[] = ["presenter", "spotlight"];
+
+/**
+ * The layout actually rendered. Webinars fall back to Presenter for any mode
+ * they do not offer (e.g. the store's Grid default, or an embed request).
+ * Presenter without a screen share renders the same tiled grid.
+ */
+export function effectiveLayoutMode(mode: LayoutMode, isWebinar: boolean): LayoutMode {
+  return isWebinar && !WEBINAR_LAYOUT_MODES.includes(mode) ? "presenter" : mode;
+}

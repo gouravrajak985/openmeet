@@ -87,20 +87,31 @@ test("old panel token rejoins as saved audience without extending expiry", async
 test("panel endpoint denies viewer, cross-room, self-target and arbitrary permission requests", async () => {
   const { panelHandler } =
     await import("../src/app/api/server/[sessionId]/participants/panel/route.ts");
-  for (const [credential, body, status] of [
-    [await token(Role.PARTICIPANT), { identity: "viewer", onPanel: true }, 403],
-    [await token(Role.HOST, "room-b"), { identity: "viewer", onPanel: true }, 401],
-    [await token(), { identity: "host", onPanel: true }, 403],
-    [await token(), { identity: "viewer", onPanel: true, roomAdmin: true }, 400],
-  ]) {
-    const response = await panelHandler(
-      new NextRequest("https://app.example.test/api/server/room-a/participants/panel", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${credential}` },
-        body: JSON.stringify(body),
-      }),
-    );
-    assert.equal(response.status, status);
+  // Admin rights come from the caller's saved role (requireRoomAdmin).
+  let savedRole = Role.HOST;
+  const stub = mock.method(RoomMember, "findOne", async () => ({
+    role: savedRole,
+    lockUntil: new Date(0),
+  }));
+  try {
+    for (const [credential, body, role, status] of [
+      [await token(Role.PARTICIPANT), { identity: "viewer", onPanel: true }, Role.PARTICIPANT, 403],
+      [await token(Role.HOST, "room-b"), { identity: "viewer", onPanel: true }, Role.HOST, 401],
+      [await token(), { identity: "host", onPanel: true }, Role.HOST, 403],
+      [await token(), { identity: "viewer", onPanel: true, roomAdmin: true }, Role.HOST, 400],
+    ]) {
+      savedRole = role;
+      const response = await panelHandler(
+        new NextRequest("https://app.example.test/api/server/room-a/participants/panel", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${credential}` },
+          body: JSON.stringify(body),
+        }),
+      );
+      assert.equal(response.status, status);
+    }
+  } finally {
+    stub.mock.restore();
   }
 });
 
@@ -255,18 +266,26 @@ test("saved microphone access survives a rejoin without promoting the audience m
 test("microphone endpoint rejects audience and cross-room admin credentials", async () => {
   const { microphoneHandler } =
     await import("../src/app/api/server/[sessionId]/participants/microphone/route.ts");
-  for (const [credential, status] of [
-    [await token(Role.PARTICIPANT), 403],
-    [await token(Role.HOST, "room-b"), 401],
-  ]) {
-    const response = await microphoneHandler(
-      new NextRequest("https://app.example.test/api/server/room-a/participants/microphone", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${credential}` },
-        body: JSON.stringify({ identity: "viewer" }),
-      }),
-    );
-    assert.equal(response.status, status);
+  const stub = mock.method(RoomMember, "findOne", async () => ({
+    role: Role.PARTICIPANT,
+    lockUntil: new Date(0),
+  }));
+  try {
+    for (const [credential, status] of [
+      [await token(Role.PARTICIPANT), 403],
+      [await token(Role.HOST, "room-b"), 401],
+    ]) {
+      const response = await microphoneHandler(
+        new NextRequest("https://app.example.test/api/server/room-a/participants/microphone", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${credential}` },
+          body: JSON.stringify({ identity: "viewer" }),
+        }),
+      );
+      assert.equal(response.status, status);
+    }
+  } finally {
+    stub.mock.restore();
   }
 });
 

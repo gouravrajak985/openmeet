@@ -38,7 +38,7 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
     const session = await ConferenceRoomDao.getConferenceRoom({
       $or: [{ roomId: meetId }, { roomCode: meetId }],
       createdBy: user._id.toString(),
-    } as any);
+    } as Parameters<typeof ConferenceRoomDao.getConferenceRoom>[0]);
 
     if (!session) {
       throw new ApiError("Session not found", 404);
@@ -68,6 +68,7 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
       roomId: session.roomId,
       type: session.type,
       joinType: session.joinType || null,
+      registrationMethod: session.registrationMethod || null,
       status: session.status,
       startUrl,
       joinUrl: `${baseUrl}/meet/${session.roomId}`,

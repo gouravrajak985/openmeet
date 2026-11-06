@@ -7,10 +7,24 @@ import { useRoomConnection } from "@/hooks/media-server/useRoomConnection";
 import { initEmbedBridge, emitEmbedEvent } from "@/components/meet/embed-bridge";
 import PreJoinScreen from "@/components/meet/PreJoinScreen";
 import ConferenceRoom from "@/components/meet/ConferenceRoom";
-import { Loader2, Clock, RefreshCw, Lock, Lightbulb, LogIn, UserPlus, XCircle } from "lucide-react";
+import {
+  Loader2,
+  Clock,
+  RefreshCw,
+  Lock,
+  Lightbulb,
+  LogIn,
+  UserPlus,
+  XCircle,
+  LogOut,
+  UserX,
+  WifiOff,
+  CheckCircle2,
+} from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { extractUserFromToken } from "@/lib/token-utils";
+import { type LayoutMode, WEBINAR_LAYOUT_MODES } from "@/components/meet/layout/types";
 import {
   verifyMeetingToken,
   getMeetingDetails,
@@ -25,7 +39,11 @@ import {
   getWebinarRegistrationStatus,
   registerForWebinar,
   getWebinarToken,
+  sendPhoneOtp,
+  verifyPhoneOtp,
+  checkPhoneSession,
 } from "./actions";
+import { RegistrationMethod } from "@/server/types/conferenceroom.types";
 interface MeetingPageClientProps {
   roomId: string;
   token: string;
@@ -44,6 +62,9 @@ export enum GateStatus {
   WEBINAR_REGISTER = "webinarRegister", // User needs to register
   WEBINAR_PENDING = "webinarPending", // Registration pending approval
   WEBINAR_REJECTED = "webinarRejected", // Registration rejected
+  // Phone registration states
+  WEBINAR_PHONE_REGISTER = "webinarPhoneRegister", // Phone OTP registration
+  WEBINAR_CHOOSE_METHOD = "webinarChooseMethod", // Choose Google or Phone
 }
 
 function GateScreen({
@@ -114,6 +135,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
     resetMeetingStore,
     meetDetails,
     setMeetDetails,
+    exitReason,
   } = useMeetingStore();
 
   const [serverUrl, setServerUrl] = useState("");
@@ -138,6 +160,17 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   const [registrationName, setRegistrationName] = useState("");
   const [isRegistering, setIsRegistering] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+
+  // Phone registration state
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [phoneName, setPhoneName] = useState("");
+  const [phoneStep, setPhoneStep] = useState<"phone" | "otp">("phone");
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [webinarRegistrationMethod, setWebinarRegistrationMethod] =
+    useState<RegistrationMethod | null>(null);
 
   // Verifies the meeting token and updates the gate status accordingly.
   const verifyToken = useCallback(async () => {
@@ -275,14 +308,100 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
             // Handle registered webinar
             if (result.success && isWebinarRegistered) {
               setMeetDetails(result.data);
+              const regMethod = result.data.registrationMethod as RegistrationMethod | undefined;
+              setWebinarRegistrationMethod(regMethod ?? RegistrationMethod.Google);
+
               if (result.data.status === StatusType.Ended) {
                 setGateMessage("This webinar has already ended.");
                 setGateStatus(GateStatus.ERROR);
                 return;
               }
 
-              // Check if user is authenticated
+              // Check for phone session first (allows rejoin without re-OTP)
+              if (
+                regMethod === RegistrationMethod.Phone ||
+                regMethod === RegistrationMethod.Either
+              ) {
+                const phoneSession = await checkPhoneSession(roomId);
+                if (phoneSession.success && phoneSession.data?.hasSession) {
+                  if (phoneSession.data.status === "approved" && phoneSession.data.token) {
+                    setActiveToken(phoneSession.data.token);
+                    verifyParamsRef.current = { token: phoneSession.data.token, password: "" };
+                    const detailsRes = await getMeetingDetails(roomId, phoneSession.data.token);
+                    const isActive = detailsRes.data?.status === StatusType.Active;
+                    setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+                    return;
+                  } else if (phoneSession.data.status === "pending") {
+                    setGateStatus(GateStatus.WEBINAR_PENDING);
+                    return;
+                  }
+                }
+              }
+
+              // Check if user is authenticated (Google)
               const authResult = await checkAuthSession();
+
+              // Route based on registration method
+              if (regMethod === RegistrationMethod.Phone) {
+                // The host (signed in with Google) opening the join link goes
+                // straight in instead of being asked for a phone number.
+                if (authResult.authenticated) {
+                  const regStatus = await getWebinarRegistrationStatus(roomId);
+                  if (regStatus.success && regStatus.data?.isHost) {
+                    const tokenResult = await getWebinarToken(roomId);
+                    if (tokenResult.success && tokenResult.data?.token) {
+                      setActiveToken(tokenResult.data.token);
+                      verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+                      const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                      setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                      return;
+                    }
+                  }
+                }
+                // Phone only - show phone registration
+                setGateStatus(GateStatus.WEBINAR_PHONE_REGISTER);
+                return;
+              } else if (regMethod === RegistrationMethod.Either) {
+                // Either - let user choose (but check if already registered via Google)
+                if (authResult.authenticated) {
+                  setAuthUser(authResult.user!);
+                  setRegistrationName(authResult.user!.name);
+                  const regStatus = await getWebinarRegistrationStatus(roomId);
+                  if (regStatus.success && regStatus.data?.isHost) {
+                    const tokenResult = await getWebinarToken(roomId);
+                    if (tokenResult.success && tokenResult.data?.token) {
+                      setActiveToken(tokenResult.data.token);
+                      verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+                      const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                      setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                      return;
+                    }
+                  }
+                  if (regStatus.success && regStatus.data?.registered) {
+                    const status = regStatus.data.registration?.status;
+                    if (status === RegistrationStatus.Approved) {
+                      const tokenResult = await getWebinarToken(roomId);
+                      if (tokenResult.success && tokenResult.data?.token) {
+                        setActiveToken(tokenResult.data.token);
+                        verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
+                        const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                        setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+                        return;
+                      }
+                    } else if (status === RegistrationStatus.Pending) {
+                      setGateStatus(GateStatus.WEBINAR_PENDING);
+                      return;
+                    } else if (status === RegistrationStatus.Rejected) {
+                      setGateStatus(GateStatus.WEBINAR_REJECTED);
+                      return;
+                    }
+                  }
+                }
+                setGateStatus(GateStatus.WEBINAR_CHOOSE_METHOD);
+                return;
+              }
+
+              // Google only registration (default)
               if (!authResult.authenticated) {
                 setGateStatus(GateStatus.WEBINAR_AUTH_REQUIRED);
                 return;
@@ -502,6 +621,75 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
     }
   }, []);
 
+  // Send OTP for phone registration
+  const handleSendOtp = useCallback(async () => {
+    const cleaned = phoneNumber.replace(/\D/g, "").replace(/^0+/, "");
+    if (cleaned.length !== 10 || !/^[6-9]/.test(cleaned)) {
+      toast.error("Please enter a valid 10-digit Indian mobile number");
+      return;
+    }
+    setIsSendingOtp(true);
+    try {
+      const result = await sendPhoneOtp(roomId, cleaned);
+      if (!result.success) {
+        toast.error(result.message || "Failed to send OTP");
+        return;
+      }
+      setPhoneStep("otp");
+      setOtpCooldown(30);
+      toast.success("OTP sent to your phone");
+    } catch {
+      toast.error("Could not send OTP. Please try again.");
+    } finally {
+      setIsSendingOtp(false);
+    }
+  }, [roomId, phoneNumber]);
+
+  // Countdown for resend OTP
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = setTimeout(() => setOtpCooldown(otpCooldown - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [otpCooldown]);
+
+  // Verify OTP and complete phone registration
+  const handleVerifyOtp = useCallback(async () => {
+    if (!phoneName.trim()) {
+      toast.error("Please enter your name");
+      return;
+    }
+    if (phoneOtp.length !== 6 || !/^\d+$/.test(phoneOtp)) {
+      toast.error("Please enter a valid 6-digit OTP");
+      return;
+    }
+    const cleaned = phoneNumber.replace(/\D/g, "").replace(/^0+/, "");
+    setIsVerifyingOtp(true);
+    try {
+      const result = await verifyPhoneOtp(roomId, cleaned, phoneOtp, phoneName.trim());
+      if (!result.success) {
+        toast.error(result.message || "Invalid OTP");
+        return;
+      }
+      if (result.data?.status === "approved" && result.data.token) {
+        setActiveToken(result.data.token);
+        verifyParamsRef.current = { token: result.data.token, password: "" };
+        const detailsRes = await getMeetingDetails(roomId, result.data.token);
+        const isActive = detailsRes.data?.status === StatusType.Active;
+        setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+        toast.success(
+          result.data.autoApproved ? "Verified and approved!" : "Verified! You can now join.",
+        );
+      } else {
+        setGateStatus(GateStatus.WEBINAR_PENDING);
+        toast.success("Registration submitted! Waiting for host approval.");
+      }
+    } catch {
+      toast.error("Could not verify OTP. Please try again.");
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  }, [roomId, phoneNumber, phoneOtp, phoneName]);
+
   // Handle the user clicking the "Join" button to enter the meeting.
   const handleJoin = useCallback(async () => {
     // Set the connection status to indicate that we are attempting to join the meeting.
@@ -591,9 +779,11 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         store.toggleHandRaise(raised);
       },
       onSetLayout: (mode) => {
-        store.setLayoutMode(
-          mode as "grid" | "spotlight" | "sidebar" | "presenter" | "content-first" | "pip",
-        );
+        const layout = mode as LayoutMode;
+        // Webinars offer only Presenter and Spotlight; ignore other requests.
+        const isWebinar = useMeetingStore.getState().meetDetails?.type === "webinar";
+        if (isWebinar && !WEBINAR_LAYOUT_MODES.includes(layout)) return;
+        store.setLayoutMode(layout);
       },
       onGetState: () => {
         const s = useMeetingStore.getState();
@@ -641,6 +831,10 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       emitEmbedEvent("error", { message: gateMessage });
     }
   }, [gateStatus, gateMessage, roomId]);
+  // Remote participants learn the meeting ended from the disconnect reason.
+  useEffect(() => {
+    if (exitReason === "ended") emitEmbedEvent("meeting-ended", { roomId });
+  }, [exitReason, roomId]);
   useEffect(() => {
     if (isConnected && !wasConnectedRef.current) {
       wasConnectedRef.current = true;
@@ -866,6 +1060,205 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
         >
           Go back home
         </Link>
+      </GateScreen>
+    );
+  }
+
+  // Phone registration
+  if (gateStatus === GateStatus.WEBINAR_PHONE_REGISTER) {
+    return (
+      <GateScreen
+        eyebrow="Phone verification"
+        icon={<UserPlus className="w-11 h-11 short:w-6 short:h-6" />}
+        title="Register with your phone"
+        description={
+          phoneStep === "phone"
+            ? "Enter your mobile number to receive an OTP."
+            : "Enter the OTP sent to your phone."
+        }
+      >
+        <div className="w-full space-y-4">
+          {phoneStep === "phone" ? (
+            <>
+              <div className="text-left">
+                <label className="text-sm text-md-on-surface-variant mb-1 block">
+                  Mobile Number
+                </label>
+                <div className="flex gap-2">
+                  <span className="px-4 py-3 bg-md-surface-container-low border border-md-outline-variant rounded-lg text-md-on-surface-variant">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder="Enter 10-digit number"
+                    className="flex-1 px-4 py-3 bg-md-surface-container border border-md-outline-variant rounded-lg text-md-on-surface placeholder:text-md-on-surface-variant/50 focus:outline-none focus:border-md-primary"
+                    maxLength={10}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleSendOtp}
+                disabled={isSendingOtp || phoneNumber.length !== 10}
+                className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer disabled:opacity-60 disabled:pointer-events-none"
+              >
+                {isSendingOtp && <Loader2 className="w-5 h-5 short:w-4 short:h-4 animate-spin" />}
+                {isSendingOtp ? "Sending..." : "Send OTP"}
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="text-left">
+                <label className="text-sm text-md-on-surface-variant mb-1 block">Your Name</label>
+                <input
+                  type="text"
+                  value={phoneName}
+                  onChange={(e) => setPhoneName(e.target.value)}
+                  placeholder="Enter your name"
+                  className="w-full px-4 py-3 bg-md-surface-container border border-md-outline-variant rounded-lg text-md-on-surface placeholder:text-md-on-surface-variant/50 focus:outline-none focus:border-md-primary"
+                />
+              </div>
+              <div className="text-left">
+                <label className="text-sm text-md-on-surface-variant mb-1 block">OTP</label>
+                <input
+                  type="text"
+                  value={phoneOtp}
+                  onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="Enter 6-digit OTP"
+                  className="w-full px-4 py-3 bg-md-surface-container border border-md-outline-variant rounded-lg text-md-on-surface placeholder:text-md-on-surface-variant/50 focus:outline-none focus:border-md-primary tracking-widest text-center text-lg"
+                  maxLength={6}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleVerifyOtp}
+                disabled={isVerifyingOtp || phoneOtp.length !== 6 || !phoneName.trim()}
+                className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer disabled:opacity-60 disabled:pointer-events-none"
+              >
+                {isVerifyingOtp && <Loader2 className="w-5 h-5 short:w-4 short:h-4 animate-spin" />}
+                {isVerifyingOtp ? "Verifying..." : "Verify & Register"}
+              </button>
+              <div className="flex items-center justify-between text-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhoneStep("phone");
+                    setPhoneOtp("");
+                  }}
+                  className="text-md-primary hover:underline"
+                >
+                  Change number
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSendOtp}
+                  disabled={otpCooldown > 0 || isSendingOtp}
+                  className="text-md-primary hover:underline disabled:opacity-50 disabled:no-underline"
+                >
+                  {otpCooldown > 0 ? `Resend in ${otpCooldown}s` : "Resend OTP"}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </GateScreen>
+    );
+  }
+
+  // Choose registration method
+  if (gateStatus === GateStatus.WEBINAR_CHOOSE_METHOD) {
+    return (
+      <GateScreen
+        eyebrow="Registration required"
+        icon={<UserPlus className="w-11 h-11 short:w-6 short:h-6" />}
+        title="Choose how to register"
+        description="You can register with your Google account or verify with your phone number."
+      >
+        <div className="w-full space-y-3">
+          <button
+            type="button"
+            onClick={handleWebinarLogin}
+            className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer"
+          >
+            <LogIn className="w-5 h-5 short:w-4 short:h-4" />
+            Continue with Google
+          </button>
+          <div className="flex items-center gap-3 text-md-on-surface-variant text-sm">
+            <div className="flex-1 h-px bg-md-outline-variant" />
+            <span>or</span>
+            <div className="flex-1 h-px bg-md-outline-variant" />
+          </div>
+          <button
+            type="button"
+            onClick={() => setGateStatus(GateStatus.WEBINAR_PHONE_REGISTER)}
+            className="btn-press md-state-layer inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 border border-md-outline px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium text-md-primary"
+          >
+            Register with Phone
+          </button>
+        </div>
+      </GateScreen>
+    );
+  }
+
+  // After leaving the room: show why, never the pre-join screen.
+  if (exitReason) {
+    const rejoin = (
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer"
+      >
+        <RefreshCw className="w-5 h-5 short:w-4 short:h-4" />
+        Rejoin
+      </button>
+    );
+    const screens = {
+      ended: {
+        eyebrow: "Meeting ended",
+        icon: <CheckCircle2 className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "That's a wrap",
+        description: "This meeting has been ended for everyone. Thanks for joining.",
+        tone: "primary" as const,
+        action: null,
+      },
+      removed: {
+        eyebrow: "Removed",
+        icon: <UserX className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "You were removed from this meeting",
+        description: "A host or co-host removed you from the room.",
+        tone: "error" as const,
+        action: null,
+      },
+      left: {
+        eyebrow: "You left",
+        icon: <LogOut className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "You left the meeting",
+        description: "Left by mistake? You can jump back in while the meeting is still running.",
+        tone: "primary" as const,
+        action: rejoin,
+      },
+      lost: {
+        eyebrow: "Connection lost",
+        icon: <WifiOff className="w-10 h-10 short:w-6 short:h-6" />,
+        title: "You got disconnected",
+        description:
+          "We couldn't keep your connection to the meeting. Check your network and rejoin.",
+        tone: "error" as const,
+        action: rejoin,
+      },
+    };
+    const screen = screens[exitReason];
+    return (
+      <GateScreen
+        eyebrow={screen.eyebrow}
+        tone={screen.tone}
+        icon={screen.icon}
+        title={screen.title}
+        description={screen.description}
+      >
+        {screen.action}
       </GateScreen>
     );
   }

@@ -5,7 +5,20 @@ const nextConfig: NextConfig = {
   // into .next/standalone/ — no node_modules required in the Docker runner image.
   // This dramatically reduces the final image size.
   output: "standalone",
+  // Build/dev output folder. Override with NEXT_DIST_DIR to run a second dev
+  // server from the same checkout (each folder has its own dev lock), e.g.
+  // the local two-node SFU test: NEXT_DIST_DIR=.next-node-b PORT=3001 pnpm dev
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   poweredByHeader: false,
+  // Smaller, quieter production bundles: drop console.log/info/debug but keep
+  // warnings and errors for diagnosing calls.
+  compiler: {
+    removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
+  },
+  experimental: {
+    // Import only the icons/modules actually used from these packages.
+    optimizePackageImports: ["lucide-react", "sonner", "zod"],
+  },
   // Allow LiveKit egress agent to access dev server for recording
   allowedDevOrigins: ["webhook.pugly.in"],
   images: {

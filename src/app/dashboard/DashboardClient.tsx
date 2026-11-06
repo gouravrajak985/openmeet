@@ -16,6 +16,7 @@ import {
   Play,
   Radio,
   Users,
+  ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Session } from "@/lib/auth";
@@ -41,6 +42,25 @@ interface MeetResult {
   type: "meet" | "webinar";
   startUrl: string;
   joinUrl: string;
+  joinType?: "anonymous" | "registered";
+  registrationMethod?: "google" | "phone" | "either";
+}
+
+/** What the session type is called in the UI. */
+function sessionLabel(
+  type: "meet" | "webinar",
+  joinType?: string | null,
+  registrationMethod?: string | null,
+): string {
+  if (type !== "webinar") return "Meet";
+  if (joinType !== "registered") return "Webinar";
+  const via =
+    registrationMethod === "phone"
+      ? "phone"
+      : registrationMethod === "either"
+        ? "Google or phone"
+        : "Google";
+  return `Webinar (${via} sign-up)`;
 }
 
 interface MeetHistoryItem {
@@ -48,6 +68,7 @@ interface MeetHistoryItem {
   roomId: string;
   type: "meet" | "webinar";
   joinType?: "anonymous" | "registered" | null;
+  registrationMethod?: "google" | "phone" | "either" | null;
   status: "scheduled" | "active" | "ended";
   createdAt: string;
   startedAt: string | null;
@@ -90,6 +111,9 @@ export default function DashboardClient({ session }: DashboardClientProps) {
   const [endingMeetId, setEndingMeetId] = useState<string | null>(null);
   const [showWebinarModal, setShowWebinarModal] = useState(false);
   const [selectedJoinType, setSelectedJoinType] = useState<"anonymous" | "registered">("anonymous");
+  const [selectedRegistrationMethod, setSelectedRegistrationMethod] = useState<
+    "google" | "phone" | "either"
+  >("google");
 
   // Fetch user's meets
   const fetchMeets = useCallback(async () => {
@@ -139,6 +163,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
   const handleCreateSession = async (
     type: "meet" | "webinar",
     joinType?: "anonymous" | "registered",
+    registrationMethod?: "google" | "phone" | "either",
   ) => {
     const isWebinar = type === "webinar";
     if (isWebinar) {
@@ -154,6 +179,8 @@ export default function DashboardClient({ session }: DashboardClientProps) {
         body: JSON.stringify({
           type,
           joinType: isWebinar ? joinType : undefined,
+          registrationMethod:
+            isWebinar && joinType === "registered" ? registrationMethod : undefined,
         }),
       });
 
@@ -163,7 +190,12 @@ export default function DashboardClient({ session }: DashboardClientProps) {
         throw new Error(data.error || data.message || `Failed to create ${type}`);
       }
 
-      setCreatedMeet(data.data);
+      setCreatedMeet({
+        ...data.data,
+        joinType: isWebinar ? joinType : undefined,
+        registrationMethod: isWebinar && joinType === "registered" ? registrationMethod : undefined,
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
       setShowWebinarModal(false);
       toast.success(`${isWebinar ? "Webinar" : "Meet"} created successfully!`);
       fetchMeets();
@@ -180,12 +212,23 @@ export default function DashboardClient({ session }: DashboardClientProps) {
 
   const handleWebinarClick = () => {
     setSelectedJoinType("anonymous");
+    setSelectedRegistrationMethod("google");
     setShowWebinarModal(true);
   };
 
   const handleCreateWebinar = () => {
-    handleCreateSession("webinar", selectedJoinType);
+    handleCreateSession("webinar", selectedJoinType, selectedRegistrationMethod);
   };
+
+  // Esc on the "created" step goes back to the dashboard.
+  useEffect(() => {
+    if (!createdMeet) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !showWebinarModal) setCreatedMeet(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [createdMeet, showWebinarModal]);
 
   const copyToClipboard = async (text: string, field: string) => {
     try {
@@ -298,44 +341,52 @@ export default function DashboardClient({ session }: DashboardClientProps) {
 
       {/* Main Content */}
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-        <div className="text-center mb-6 sm:mb-10">
-          <h1 className="text-2xl sm:text-3xl font-bold text-md-on-surface mb-1 sm:mb-2">
-            Welcome back, {session.user.name?.split(" ")[0]}!
-          </h1>
-          <p className="text-sm sm:text-base text-md-on-surface-variant">
-            Create instant video meetings with one click
-          </p>
-        </div>
+        {!createdMeet && (
+          <>
+            <div className="text-center mb-6 sm:mb-10">
+              <h1 className="text-2xl sm:text-3xl font-bold text-md-on-surface mb-1 sm:mb-2">
+                Welcome back, {session.user.name?.split(" ")[0]}!
+              </h1>
+              <p className="text-sm sm:text-base text-md-on-surface-variant">
+                Create instant video meetings with one click
+              </p>
+            </div>
 
-        {/* Create Session Buttons */}
-        <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-6 sm:mb-10">
-          <button
-            onClick={() => handleCreateSession("meet")}
-            disabled={isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1}
-            className="inline-flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-base sm:text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isCreatingMeet ? (
-              <>
-                <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" />
-                Creating...
-              </>
-            ) : (
-              <>
-                <Video className="w-4 h-4 sm:w-5 sm:h-5" />
-                Create Meet
-              </>
-            )}
-          </button>
+            {/* Create Session Buttons */}
+            <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-6 sm:mb-10">
+              <button
+                onClick={() => handleCreateSession("meet")}
+                disabled={
+                  isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1
+                }
+                className="inline-flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-base sm:text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isCreatingMeet ? (
+                  <>
+                    <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" />
+                    Creating...
+                  </>
+                ) : (
+                  <>
+                    <Video className="w-4 h-4 sm:w-5 sm:h-5" />
+                    Create Meet
+                  </>
+                )}
+              </button>
 
-          <button
-            onClick={handleWebinarClick}
-            disabled={isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1}
-            className="inline-flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 bg-md-tertiary hover:opacity-90 text-md-on-tertiary rounded-full text-base sm:text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Radio className="w-4 h-4 sm:w-5 sm:h-5" />
-            Create Webinar
-          </button>
-        </div>
+              <button
+                onClick={handleWebinarClick}
+                disabled={
+                  isCreatingMeet || isCreatingWebinar || (session.user.wallet?.coins ?? 0) < 1
+                }
+                className="inline-flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 bg-md-tertiary hover:opacity-90 text-md-on-tertiary rounded-full text-base sm:text-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Radio className="w-4 h-4 sm:w-5 sm:h-5" />
+                Create Webinar
+              </button>
+            </div>
+          </>
+        )}
 
         {/* Webinar Creation Modal */}
         {showWebinarModal && (
@@ -391,10 +442,55 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                   <div>
                     <div className="font-medium text-md-on-surface">Registration Required</div>
                     <div className="text-sm text-md-on-surface-variant">
-                      Participants must sign in with Google and register. You approve who can join.
+                      Participants must register and you approve who can join.
                     </div>
                   </div>
                 </label>
+
+                {/* Registration Method Selection - only visible when registered is selected */}
+                {selectedJoinType === "registered" && (
+                  <div className="ml-6 mt-3 space-y-2 border-l-2 border-md-outline-variant pl-4">
+                    <div className="text-sm font-medium text-md-on-surface mb-2">
+                      Registration Method
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="registrationMethod"
+                        value="google"
+                        checked={selectedRegistrationMethod === "google"}
+                        onChange={() => setSelectedRegistrationMethod("google")}
+                        className="accent-md-primary"
+                      />
+                      <span className="text-sm text-md-on-surface">Google Sign-in only</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="registrationMethod"
+                        value="phone"
+                        checked={selectedRegistrationMethod === "phone"}
+                        onChange={() => setSelectedRegistrationMethod("phone")}
+                        className="accent-md-primary"
+                      />
+                      <span className="text-sm text-md-on-surface">Phone number only (OTP)</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="registrationMethod"
+                        value="either"
+                        checked={selectedRegistrationMethod === "either"}
+                        onChange={() => setSelectedRegistrationMethod("either")}
+                        className="accent-md-primary"
+                      />
+                      <span className="text-sm text-md-on-surface">Either (user chooses)</span>
+                    </label>
+                  </div>
+                )}
               </div>
 
               <div className="flex gap-3">
@@ -431,30 +527,114 @@ export default function DashboardClient({ session }: DashboardClientProps) {
           </div>
         )}
 
-        {/* Created Session Details */}
+        {/* Created session: a focused step with a clear way back */}
         {createdMeet && (
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-xl sm:rounded-2xl p-4 sm:p-6 max-w-lg mx-auto animate-fade-in">
-            <div className="flex items-center gap-2 text-md-primary mb-3 sm:mb-4">
-              <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5" />
-              <span className="text-sm sm:text-base font-medium">
-                {createdMeet.type === "webinar" ? "Webinar" : "Meet"} Created!
-              </span>
-            </div>
+          <section
+            aria-labelledby="created-title"
+            className="max-w-2xl mx-auto mb-8 sm:mb-10 animate-fade-in"
+          >
+            <button
+              type="button"
+              onClick={() => setCreatedMeet(null)}
+              className="inline-flex items-center gap-1.5 -ml-2 mb-4 px-2 py-1.5 rounded-lg text-sm text-md-on-surface-variant hover:text-md-on-surface hover:bg-md-surface-container focus-visible:outline-2 focus-visible:outline-md-primary transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to dashboard
+            </button>
 
-            <div className="space-y-3 sm:space-y-4">
-              {/* Meet Code */}
-              <div>
-                <label className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                  Meet Code
-                </label>
-                <div className="flex items-center gap-1.5 sm:gap-2 mt-1">
-                  <code className="flex-1 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-md-surface-container-low rounded-lg text-sm sm:text-base text-md-on-surface font-mono truncate">
-                    {createdMeet.meetCode}
-                  </code>
+            <div className="rounded-2xl border border-md-outline-variant bg-md-surface-container overflow-hidden">
+              <div className="p-5 sm:p-6">
+                <div className="flex items-center gap-2 text-md-primary">
+                  <CheckCircle className="w-5 h-5 shrink-0" />
+                  <h2 id="created-title" className="text-lg sm:text-xl font-bold">
+                    {sessionLabel(
+                      createdMeet.type,
+                      createdMeet.joinType,
+                      createdMeet.registrationMethod,
+                    )}{" "}
+                    is ready
+                  </h2>
+                </div>
+                <p className="mt-1 text-sm text-md-on-surface-variant">
+                  Start it now, or share the participant link and start later.
+                </p>
+
+                <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+                  <a
+                    href={createdMeet.startUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-md-primary hover:bg-md-primary-hover text-md-on-primary font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-md-primary"
+                  >
+                    <Play className="w-4 h-4" />
+                    Start as host
+                    <ExternalLink className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+                  </a>
                   <button
+                    type="button"
+                    onClick={() => copyToClipboard(createdMeet.startUrl, "startUrl")}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full border border-md-outline-variant text-md-on-surface hover:bg-md-surface-container-high transition-colors"
+                  >
+                    {copiedField === "startUrl" ? (
+                      <CheckCircle className="w-4 h-4 text-md-primary" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    Copy host link
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-t border-md-outline-variant bg-md-surface-container-low px-5 sm:px-6 py-4 space-y-4">
+                <div>
+                  <label
+                    htmlFor="participant-link"
+                    className="text-sm font-medium text-md-on-surface"
+                  >
+                    Participant link
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <input
+                      id="participant-link"
+                      type="text"
+                      readOnly
+                      value={createdMeet.joinUrl}
+                      onFocus={(event) => event.currentTarget.select()}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-md-surface border border-md-outline-variant text-sm text-md-on-surface truncate"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(createdMeet.joinUrl, "joinUrl")}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-md-secondary-container text-md-on-secondary-container text-sm font-medium hover:opacity-90 transition-opacity shrink-0"
+                    >
+                      {copiedField === "joinUrl" ? (
+                        <CheckCircle className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                      {copiedField === "joinUrl" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-md-on-surface-variant">
+                    {createdMeet.joinType === "registered"
+                      ? "People register with this link. Approve who joins from Manage in your sessions."
+                      : "Anyone with this link can join after entering their name."}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-md-on-surface-variant">
+                    Code{" "}
+                    <code className="font-mono text-md-on-surface break-all">
+                      {createdMeet.meetCode}
+                    </code>
+                  </span>
+                  <button
+                    type="button"
                     onClick={() => copyToClipboard(createdMeet.meetCode, "meetCode")}
-                    className="p-1.5 sm:p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
-                    title="Copy meet code"
+                    className="p-1.5 rounded-lg hover:bg-md-surface-container-high transition-colors shrink-0"
+                    title="Copy code"
+                    aria-label="Copy code"
                   >
                     {copiedField === "meetCode" ? (
                       <CheckCircle className="w-4 h-4 text-md-primary" />
@@ -464,87 +644,19 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                   </button>
                 </div>
               </div>
-
-              {/* Start URL (for host) */}
-              <div>
-                <label className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                  Your Start URL (Host)
-                </label>
-                <div className="flex items-center gap-1.5 sm:gap-2 mt-1">
-                  <input
-                    type="text"
-                    readOnly
-                    value={createdMeet.startUrl}
-                    className="flex-1 min-w-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-md-surface-container-low rounded-lg text-md-on-surface text-xs sm:text-sm truncate"
-                  />
-                  <button
-                    onClick={() => copyToClipboard(createdMeet.startUrl, "startUrl")}
-                    className="p-1.5 sm:p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
-                    title="Copy start URL"
-                  >
-                    {copiedField === "startUrl" ? (
-                      <CheckCircle className="w-4 h-4 text-md-primary" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
-                    )}
-                  </button>
-                  <a
-                    href={createdMeet.startUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="p-1.5 sm:p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
-                    title="Open in new tab"
-                  >
-                    <ExternalLink className="w-4 h-4 text-md-on-surface-variant" />
-                  </a>
-                </div>
-              </div>
-
-              {/* Join URL (for participants) */}
-              <div>
-                <label className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-md-on-surface-variant">
-                  Participant Join URL
-                </label>
-                <div className="flex items-center gap-1.5 sm:gap-2 mt-1">
-                  <input
-                    type="text"
-                    readOnly
-                    value={createdMeet.joinUrl}
-                    className="flex-1 min-w-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-md-surface-container-low rounded-lg text-md-on-surface text-xs sm:text-sm truncate"
-                  />
-                  <button
-                    onClick={() => copyToClipboard(createdMeet.joinUrl, "joinUrl")}
-                    className="p-1.5 sm:p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
-                    title="Copy join URL"
-                  >
-                    {copiedField === "joinUrl" ? (
-                      <CheckCircle className="w-4 h-4 text-md-primary" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
-                    )}
-                  </button>
-                </div>
-                <p className="text-[10px] sm:text-xs text-md-on-surface-variant mt-1">
-                  Share this link with participants. They will enter their name to join.
-                </p>
-              </div>
             </div>
-
-            <div className="mt-4 sm:mt-6 pt-3 sm:pt-4 border-t border-md-outline-variant">
-              <button
-                onClick={() => setCreatedMeet(null)}
-                className="text-xs sm:text-sm text-md-on-surface-variant hover:text-md-on-surface transition-colors"
-              >
-                Create another session
-              </button>
-            </div>
-          </div>
+          </section>
         )}
 
         {/* Session History */}
-        <div className="mt-8 sm:mt-12">
+        <div className={createdMeet ? "max-w-2xl mx-auto" : "mt-8 sm:mt-12"}>
           <h2 className="text-lg sm:text-xl font-bold text-md-on-surface mb-3 sm:mb-4">
-            Your Sessions
+            Your sessions
+            {meets.length > 0 && (
+              <span className="ml-2 text-sm font-medium text-md-on-surface-variant">
+                {meets.length}
+              </span>
+            )}
           </h2>
 
           {isLoadingMeets ? (
@@ -553,7 +665,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
             </div>
           ) : meets.length === 0 ? (
             <div className="text-center py-8 text-sm sm:text-base text-md-on-surface-variant">
-              No sessions yet. Create your first meet or webinar above!
+              No sessions yet. Create a meet or webinar to get a link to share.
             </div>
           ) : (
             <div className="space-y-2 sm:space-y-3">
@@ -562,12 +674,15 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                 const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
                 const joinUrl = `${baseUrl}/meet/${meet.roomId}`;
                 const isWebinar = meet.type === "webinar";
+                const isNew = meet.roomId === createdMeet?.roomId;
 
                 return (
                   <div
                     key={meet.roomId}
                     onClick={() => router.push(`/dashboard/meets/${meet.roomId}`)}
-                    className="bg-md-surface-container border border-md-outline-variant rounded-xl p-3 sm:p-4 cursor-pointer hover:bg-md-surface-container-high transition-colors"
+                    className={`bg-md-surface-container border rounded-xl p-3 sm:p-4 cursor-pointer hover:bg-md-surface-container-high transition-colors ${
+                      isNew ? "border-md-primary" : "border-md-outline-variant"
+                    }`}
                   >
                     {/* Mobile: Stack layout */}
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
@@ -582,9 +697,8 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                           ) : (
                             <Video className="w-3 h-3" />
                           )}
-                          <span className="hidden xs:inline">
-                            {isWebinar ? "Webinar" : "Meet"}
-                            {isWebinar && meet.joinType === "registered" && " (Registered)"}
+                          <span>
+                            {sessionLabel(meet.type, meet.joinType, meet.registrationMethod)}
                           </span>
                         </div>
 
@@ -593,9 +707,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                           className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-xs font-medium shrink-0 ${statusConfig[meet.status].color}`}
                         >
                           <StatusIcon className="w-3 h-3" />
-                          <span className="hidden xs:inline">
-                            {statusConfig[meet.status].label}
-                          </span>
+                          <span>{statusConfig[meet.status].label}</span>
                         </div>
 
                         {/* Meet Code - truncated on mobile */}
@@ -604,8 +716,10 @@ export default function DashboardClient({ session }: DashboardClientProps) {
                         </code>
 
                         {/* Created Time - hidden on small screens */}
-                        <span className="text-xs text-md-on-surface-variant hidden md:inline">
-                          {formatRelativeTime(meet.createdAt)}
+                        <span
+                          className={`text-xs hidden md:inline ${isNew ? "text-md-primary font-medium" : "text-md-on-surface-variant"}`}
+                        >
+                          {isNew ? "Just created" : formatRelativeTime(meet.createdAt)}
                         </span>
                       </div>
 

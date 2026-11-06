@@ -12,14 +12,19 @@ import {
   CheckCircle,
   XCircle,
   RefreshCw,
+  ListChecks,
+  Phone,
+  Mail,
 } from "lucide-react";
 import { toast } from "sonner";
+import AllowlistManager from "@/components/dashboard/AllowlistManager";
 
 interface Registration {
   id: string;
-  userId: string;
+  userId?: string;
   name: string;
-  email: string;
+  email?: string;
+  phone?: string;
   status: "pending" | "approved" | "rejected";
   registeredAt: string;
   approvedAt?: string;
@@ -35,6 +40,13 @@ interface Stats {
 
 type FilterStatus = "all" | "pending" | "approved" | "rejected";
 
+interface WebinarInfo {
+  roomId: string;
+  roomCode: string;
+  status: string;
+  registrationMethod?: "google" | "phone" | "either";
+}
+
 export default function RegistrationsPage() {
   const params = useParams();
   const router = useRouter();
@@ -42,10 +54,14 @@ export default function RegistrationsPage() {
 
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [stats, setStats] = useState<Stats>({ total: 0, pending: 0, approved: 0, rejected: 0 });
+  const [webinarInfo, setWebinarInfo] = useState<WebinarInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
+
+  // Pre-approved list window
+  const [showAllowlist, setShowAllowlist] = useState(false);
 
   const fetchRegistrations = useCallback(async () => {
     try {
@@ -61,6 +77,9 @@ export default function RegistrationsPage() {
 
       setRegistrations(data.data.registrations);
       setStats(data.data.stats);
+      if (data.data.webinar) {
+        setWebinarInfo(data.data.webinar);
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fetch registrations");
@@ -195,16 +214,35 @@ export default function RegistrationsPage() {
             </div>
             <div>
               <span className="text-xl font-bold text-md-on-surface">Webinar Registrations</span>
-              <p className="text-sm text-md-on-surface-variant">Manage participant access</p>
+              <p className="text-sm text-md-on-surface-variant">
+                Manage participant access
+                {webinarInfo?.registrationMethod && (
+                  <span className="ml-2 px-2 py-0.5 bg-md-surface-container-high rounded text-xs">
+                    {webinarInfo.registrationMethod === "google" && "Google only"}
+                    {webinarInfo.registrationMethod === "phone" && "Phone only"}
+                    {webinarInfo.registrationMethod === "either" && "Google or Phone"}
+                  </span>
+                )}
+              </p>
             </div>
           </div>
-          <button
-            onClick={fetchRegistrations}
-            className="ml-auto p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-            title="Refresh"
-          >
-            <RefreshCw className="w-5 h-5 text-md-on-surface-variant" />
-          </button>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={() => setShowAllowlist(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-md-surface-container hover:bg-md-surface-container-high border border-md-outline-variant rounded-lg text-sm font-medium text-md-on-surface transition-colors"
+              title="View and edit the pre-approved list"
+            >
+              <ListChecks className="w-4 h-4" />
+              <span className="hidden sm:inline">Pre-approved list</span>
+            </button>
+            <button
+              onClick={fetchRegistrations}
+              className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
+              title="Refresh"
+            >
+              <RefreshCw className="w-5 h-5 text-md-on-surface-variant" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -263,7 +301,20 @@ export default function RegistrationsPage() {
                       <span className="font-medium text-md-on-surface truncate">{reg.name}</span>
                       {getStatusBadge(reg.status)}
                     </div>
-                    <div className="text-sm text-md-on-surface-variant truncate">{reg.email}</div>
+                    <div className="flex flex-wrap gap-3 text-sm text-md-on-surface-variant">
+                      {reg.email && (
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Mail className="w-3.5 h-3.5 shrink-0" />
+                          {reg.email}
+                        </span>
+                      )}
+                      {reg.phone && (
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="w-3.5 h-3.5 shrink-0" />
+                          +91 {reg.phone}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs text-md-on-surface-variant mt-1">
                       Registered: {formatDate(reg.registeredAt)}
                     </div>
@@ -334,6 +385,15 @@ export default function RegistrationsPage() {
           )}
         </div>
       </div>
+
+      {showAllowlist && (
+        <AllowlistManager
+          webinarId={webinarId}
+          registrationMethod={webinarInfo?.registrationMethod}
+          readOnly={webinarInfo?.status === "ended"}
+          onClose={() => setShowAllowlist(false)}
+        />
+      )}
     </div>
   );
 }

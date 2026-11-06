@@ -10,7 +10,15 @@ import {
 } from "@/server/middleware/user-auth-middleware";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { WebinarRegistrationDao } from "@/server/dao/webinar-registration-dao";
-import { ConferenceRoomType, JoinType, StatusType } from "@/server/types/conferenceroom.types";
+import { WebinarAllowlistDao } from "@/server/dao/webinar-allowlist-dao";
+import {
+  ConferenceRoomType,
+  JoinType,
+  RegistrationMethod,
+  StatusType,
+} from "@/server/types/conferenceroom.types";
+import { RegistrationStatus } from "@/server/models/webinar-registration";
+import { AllowlistType } from "@/server/models/webinar-allowlist";
 
 const registerSchema = z.object({
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
@@ -56,6 +64,11 @@ async function registerHandler(request: UserAuthenticatedRequest): Promise<Respo
       throw new ApiError("This webinar does not require registration", 400);
     }
 
+    // Check if Google registration is allowed
+    if (webinar.registrationMethod === RegistrationMethod.Phone) {
+      throw new ApiError("This webinar requires phone registration", 400);
+    }
+
     // Check if webinar has ended
     if (webinar.status === StatusType.Ended) {
       throw new ApiError("This webinar has already ended", 400);
@@ -82,17 +95,29 @@ async function registerHandler(request: UserAuthenticatedRequest): Promise<Respo
       );
     }
 
+    // Check if email is in pre-approved list
+    const isPreApproved = await WebinarAllowlistDao.isAllowed(
+      webinarId,
+      AllowlistType.Email,
+      user.email,
+    );
+
     // Create new registration (email from authenticated session, not user input)
     const registration = await WebinarRegistrationDao.createRegistration({
       webinarId,
       userId: user._id.toString(),
       name: name.trim(),
       email: user.email, // Always use email from authenticated session
+      status: isPreApproved ? RegistrationStatus.Approved : RegistrationStatus.Pending,
     });
 
     if (!registration) {
       throw new ApiError("Failed to create registration", 500);
     }
+
+    const message = isPreApproved
+      ? "Registration approved! You can now join the webinar."
+      : "Registration submitted successfully. Please wait for host approval.";
 
     return ApiResponse.success(
       {
@@ -102,8 +127,9 @@ async function registerHandler(request: UserAuthenticatedRequest): Promise<Respo
         email: registration.email,
         registeredAt: registration.registeredAt,
         alreadyRegistered: false,
+        autoApproved: isPreApproved,
       },
-      "Registration submitted successfully. Please wait for host approval.",
+      message,
     );
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to register for webinar");

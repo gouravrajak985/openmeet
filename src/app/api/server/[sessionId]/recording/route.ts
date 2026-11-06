@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { ApiError, ApiResponse } from "@/server/utils/api-helper";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import {
   startRoomRecording,
   stopRoomRecording,
@@ -16,8 +16,11 @@ async function validateRequest(request: NextRequest, roomId: string) {
   const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw new ApiError("Room token required", 401);
 
-  const verified = await verifyRoomToken(token, roomId);
-  if (!verified.roomAdmin) throw new ApiError("Only hosts can control recording", 403);
+  const verified = await requireRoomAdmin(
+    token,
+    roomId,
+    "Only the host or co-host can control recording",
+  );
 
   const room = await ConferenceRoomDao.getConferenceRoom({ roomId });
   if (!room || room.status !== StatusType.Active) {

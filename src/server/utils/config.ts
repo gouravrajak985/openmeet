@@ -35,6 +35,10 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   // NextAuth secret
   AUTH_SECRET: z.string().optional(),
+  // MSG91 OTP Configuration
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_TEMPLATE_ID: z.string().optional(),
+  OTP_EXPIRY_MINUTES: z.coerce.number().int().positive().default(5),
 });
 
 function collectRawEnv() {
@@ -68,6 +72,9 @@ function collectRawEnv() {
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     AUTH_SECRET: process.env.AUTH_SECRET,
+    MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY,
+    MSG91_TEMPLATE_ID: process.env.MSG91_TEMPLATE_ID,
+    OTP_EXPIRY_MINUTES: process.env.OTP_EXPIRY_MINUTES,
   };
 }
 

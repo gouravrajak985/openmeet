@@ -378,6 +378,7 @@ LT_DATA=$(jq -nc \
     SecurityGroupIds: [$sg],
     UserData: $ud,
     MetadataOptions: {HttpTokens: "required", HttpPutResponseHopLimit: 2},
+    Monitoring: {Enabled: true},
     BlockDeviceMappings: [{DeviceName: "/dev/sda1", Ebs: {VolumeSize: 30, VolumeType: "gp3", Encrypted: true, DeleteOnTermination: true}}],
     CreditSpecification: {CpuCredits: "unlimited"},
     TagSpecifications: [{ResourceType: "instance", Tags: [{Key: "Name", Value: $name}]}]
@@ -386,8 +387,8 @@ LT_CHANGED=false
 if aws ec2 describe-launch-templates --region "$R" --launch-template-names "$LT_NAME" >/dev/null 2>&1; then
   CUR=$(aws ec2 describe-launch-template-versions --region "$R" --launch-template-name "$LT_NAME" \
     --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData' --output json \
-    | jq -c '{ImageId, InstanceType, IamInstanceProfile: {Name: .IamInstanceProfile.Name}, SecurityGroupIds, UserData}')
-  WANT=$(echo "$LT_DATA" | jq -c '{ImageId, InstanceType, IamInstanceProfile, SecurityGroupIds, UserData}')
+    | jq -c '{ImageId, InstanceType, IamInstanceProfile: {Name: .IamInstanceProfile.Name}, SecurityGroupIds, UserData, Monitoring: {Enabled: (.Monitoring.Enabled // false)}}')
+  WANT=$(echo "$LT_DATA" | jq -c '{ImageId, InstanceType, IamInstanceProfile, SecurityGroupIds, UserData, Monitoring}')
   if [ "$CUR" = "$WANT" ]; then
     log_ok "Launch template up to date"
   else

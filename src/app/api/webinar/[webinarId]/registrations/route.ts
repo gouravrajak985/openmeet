@@ -7,6 +7,7 @@ import {
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
+import { isWebinarAdminUser } from "@/server/services/livekit/room-admin";
 import { WebinarRegistrationDao } from "@/server/dao/webinar-registration-dao";
 import { RegistrationStatus } from "@/server/models/webinar-registration";
 import { ConferenceRoomType, JoinType } from "@/server/types/conferenceroom.types";
@@ -41,8 +42,8 @@ async function getRegistrationsHandler(request: UserAuthenticatedRequest): Promi
     }
 
     // Verify user is the host
-    if (webinar.createdBy !== user._id.toString()) {
-      throw new ApiError("Only the webinar host can view registrations", 403);
+    if (!(await isWebinarAdminUser(webinar, user))) {
+      throw new ApiError("Only the webinar host or a co-host can view registrations", 403);
     }
 
     // Verify it's a webinar with registered join type
@@ -76,6 +77,7 @@ async function getRegistrationsHandler(request: UserAuthenticatedRequest): Promi
         userId: reg.userId,
         name: reg.name,
         email: reg.email,
+        phone: reg.phone,
         status: reg.status,
         registeredAt: reg.registeredAt,
         approvedAt: reg.approvedAt,
@@ -88,6 +90,7 @@ async function getRegistrationsHandler(request: UserAuthenticatedRequest): Promi
         roomId: webinar.roomId,
         roomCode: webinar.roomCode,
         status: webinar.status,
+        registrationMethod: webinar.registrationMethod,
       },
     });
   } catch (error) {

@@ -24,10 +24,8 @@ export const ScreenShareTile: React.FC<ScreenShareTileProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMuted, setIsMuted] = useState(false); // Start unmuted for audio
-  const [duration, setDuration] = useState(0);
   const [isPiP, setIsPiP] = useState(false);
   const [isPresenterVideoLive, setIsPresenterVideoLive] = useState(false);
-  const startTimeRef = useRef<number>(0);
 
   // Derive hasAudio from prop instead of state
   const hasAudio = !!audioTrack;
@@ -38,8 +36,6 @@ export const ScreenShareTile: React.FC<ScreenShareTileProps> = ({
     if (!el) return;
 
     track.attach(el);
-    startTimeRef.current = Date.now();
-    setDuration(0);
 
     return () => {
       track.detach(el);
@@ -90,27 +86,6 @@ export const ScreenShareTile: React.FC<ScreenShareTileProps> = ({
       setIsPresenterVideoLive(false);
     };
   }, [presenterVideoTrack, isFullscreen]);
-
-  // Update duration timer
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (startTimeRef.current > 0) {
-        setDuration(Math.floor((Date.now() - startTimeRef.current) / 1000));
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  // Format duration as MM:SS or HH:MM:SS
-  const formatDuration = (seconds: number) => {
-    const hrs = Math.floor(seconds / 3600);
-    const mins = Math.floor((seconds % 3600) / 60);
-    const secs = seconds % 60;
-    if (hrs > 0) {
-      return `${hrs}:${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-    }
-    return `${mins}:${secs.toString().padStart(2, "0")}`;
-  };
 
   // Fullscreen toggle - fullscreens the container so watermark stays visible
   const toggleFullscreen = useCallback(async () => {
@@ -225,15 +200,8 @@ export const ScreenShareTile: React.FC<ScreenShareTileProps> = ({
 
       {/* Custom controls bar - always visible */}
       <div className="screenshare-controls absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent px-2 sm:px-4 py-2 sm:py-3 z-20">
-        <div className="flex items-center justify-between">
-          {/* Left side - Timer */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <span className="text-white text-xs sm:text-sm font-medium tabular-nums">
-              {formatDuration(duration)}
-            </span>
-          </div>
-
-          {/* Right side - Controls */}
+        <div className="flex items-center justify-end">
+          {/* Controls */}
           <div className="flex items-center gap-1 sm:gap-2">
             {/* Volume */}
             <button

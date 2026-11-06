@@ -13,6 +13,7 @@ import {
   ConferenceRoomType,
   JoinType,
   RecordingStatus,
+  RegistrationMethod,
 } from "@/server/types/conferenceroom.types";
 
 export interface EndSessionOptions {
@@ -35,6 +36,8 @@ export interface PublicMeetDetails {
   status: StatusType;
   type: ConferenceRoomType;
   joinType?: JoinType | null;
+  /** How attendees register for a registered webinar (null = Google, legacy). */
+  registrationMethod?: RegistrationMethod | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;
@@ -49,6 +52,7 @@ export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
     status: room.status,
     type: room.type,
     joinType: room.joinType || null,
+    registrationMethod: room.registrationMethod || null,
     isRecording: room.isRecording,
     isTranscription: room.isTranscription,
     hasPasscode: Boolean(room.passcode),

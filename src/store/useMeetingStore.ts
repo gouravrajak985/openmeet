@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 // Shape returned by GET /api/server/[sessionId]/details (dates arrive as ISO strings)
 export type ChatRecipient = "everyone" | "host";
+/** Why the local user is no longer in the room; drives the page shown after it. */
+export type MeetingExitReason = "ended" | "removed" | "left" | "lost";
 
 export enum StatusType {
   Scheduled = "scheduled",
@@ -14,6 +16,7 @@ interface PublicMeetDetails {
   status: StatusType;
   type: string;
   joinType?: string | null;
+  registrationMethod?: string | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;
@@ -59,6 +62,10 @@ interface MeetingState {
   lastChatSentAt: number;
   setLastChatSentAt: (timestamp: number) => void;
 
+  // Set once the local user leaves the room (null while in it)
+  exitReason: MeetingExitReason | null;
+  setExitReason: (reason: MeetingExitReason | null) => void;
+
   // Layout Options
   layoutMode: "grid" | "spotlight" | "sidebar" | "presenter" | "content-first" | "pip";
   pinnedParticipantIds: string[];
@@ -84,7 +91,8 @@ interface MeetingState {
   toggleSidebar: (panel: "chat" | "participants" | "settings" | null) => void;
   toggleCamera: () => void;
   toggleMicrophone: () => void;
-  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => void;
+  /** `id` must be the same on every client (see useChat) so deletes apply everywhere. */
+  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp"> & { id?: string }) => void;
   deleteChatMessage: (messageId: string) => void;
   clearChat: () => void;
   addRaisedHand: (identity: string) => void;
@@ -129,6 +137,12 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   lastChatSentAt: 0,
   setLastChatSentAt: (timestamp) => set({ lastChatSentAt: timestamp }),
   captionsEnabled: false,
+
+  exitReason: null,
+  // The first reason wins: ending or leaving locally is recorded before the
+  // disconnect event, which would otherwise report a generic reason.
+  setExitReason: (reason) =>
+    set((state) => ({ exitReason: reason === null ? null : (state.exitReason ?? reason) })),
 
   // Layout Options defaults
   layoutMode: "grid",
@@ -181,7 +195,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     set((state) => {
       const newMsg: ChatMessage = {
         ...msg,
-        id: Math.random().toString(36).substring(2, 9),
+        id: msg.id ?? Math.random().toString(36).substring(2, 9),
         timestamp: Date.now(),
       };
       const newMessages = [...state.chatMessages, newMsg];
@@ -264,5 +278,6 @@ export const useMeetingStore = create<MeetingState>((set) => ({
       layoutMode: "grid",
       pinnedParticipantIds: [],
       videoEnhancement: false,
+      exitReason: null,
     }),
 }));

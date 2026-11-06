@@ -389,6 +389,7 @@ export default function RegistrationsPage() {
       {showAllowlist && (
         <AllowlistManager
           webinarId={webinarId}
+          registrationMethod={webinarInfo?.registrationMethod}
           readOnly={webinarInfo?.status === "ended"}
           onClose={() => setShowAllowlist(false)}
         />

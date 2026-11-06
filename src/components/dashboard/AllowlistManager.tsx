@@ -13,6 +13,8 @@ interface Entry {
 
 interface AllowlistManagerProps {
   webinarId: string;
+  /** Which list types apply: phone-only webinars get phones, Google-only emails, either both. */
+  registrationMethod?: "google" | "phone" | "either" | null;
   /** The webinar has ended: the list can be viewed but not changed. */
   readOnly: boolean;
   onClose: () => void;
@@ -30,8 +32,21 @@ function formatValue(type: ListType, value: string) {
  * approved as soon as they register. Add by pasting, search, remove one
  * entry or a whole type.
  */
-export default function AllowlistManager({ webinarId, readOnly, onClose }: AllowlistManagerProps) {
-  const [type, setType] = useState<ListType>("email");
+/** The list types a registration method uses (no method: Google, older webinars). */
+export function allowedListTypes(method?: string | null): ListType[] {
+  if (method === "phone") return ["phone"];
+  if (method === "either") return ["email", "phone"];
+  return ["email"];
+}
+
+export default function AllowlistManager({
+  webinarId,
+  registrationMethod,
+  readOnly,
+  onClose,
+}: AllowlistManagerProps) {
+  const types = allowedListTypes(registrationMethod);
+  const [type, setType] = useState<ListType>(types[0]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [counts, setCounts] = useState({ emails: 0, phones: 0 });
   const [loading, setLoading] = useState(true);
@@ -196,33 +211,35 @@ export default function AllowlistManager({ webinarId, readOnly, onClose }: Allow
           </button>
         </div>
 
-        {/* Tabs */}
+        {/* Tabs: only the list types this webinar's registration uses */}
         <div className="flex gap-2 px-5 pt-4" role="tablist">
           {(
             [
               ["email", Mail, "Emails", counts.emails],
               ["phone", Phone, "Phone numbers", counts.phones],
             ] as const
-          ).map(([key, Icon, label, n]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={type === key}
-              onClick={() => switchType(key)}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-                type === key
-                  ? "bg-md-primary text-md-on-primary"
-                  : "border border-md-outline-variant text-md-on-surface hover:bg-md-surface-container-high"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-              <span className={type === key ? "opacity-80" : "text-md-on-surface-variant"}>
-                {n}
-              </span>
-            </button>
-          ))}
+          )
+            .filter(([key]) => types.includes(key))
+            .map(([key, Icon, label, n]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={type === key}
+                onClick={() => switchType(key)}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                  type === key
+                    ? "bg-md-primary text-md-on-primary"
+                    : "border border-md-outline-variant text-md-on-surface hover:bg-md-surface-container-high"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+                <span className={type === key ? "opacity-80" : "text-md-on-surface-variant"}>
+                  {n}
+                </span>
+              </button>
+            ))}
         </div>
 
         {/* Add */}

@@ -1107,3 +1107,34 @@ test("allowlist import refuses oversized requests before touching the database",
     s.restore();
   }
 });
+
+test("allowlist import only takes the list types the webinar's registration uses", async () => {
+  for (const [registrationMethod, type, status] of [
+    ["phone", "phone", 200],
+    ["phone", "email", 400],
+    ["google", "email", 200],
+    ["google", "phone", 400],
+    [null, "phone", 400], // older webinars register with Google
+    ["either", "email", 200],
+    ["either", "phone", 200],
+  ]) {
+    const s = stubs();
+    stubUser(s);
+    s.add(
+      mock.method(ConferenceRoomDao, "getConferenceRoom", async () =>
+        webinar({ registrationMethod }),
+      ),
+    );
+    s.add(mock.method(WebinarAllowlistDao, "getStats", async () => ({ emails: 0, phones: 0 })));
+    s.add(mock.method(WebinarAllowlistDao, "addEntries", async (_w, _t, v) => v.length));
+    try {
+      const values = type === "email" ? "a@example.test" : "9876543210";
+      const response = await allowlistRoute.POST(
+        allowlistRequest("POST", await sessionCookie("host-user"), { type, values }),
+      );
+      assert.equal(response.status, status, `${registrationMethod} + ${type}`);
+    } finally {
+      s.restore();
+    }
+  }
+});

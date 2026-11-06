@@ -155,6 +155,20 @@ async function importAllowlistHandler(request: UserAuthenticatedRequest): Promis
       throw new ApiError("Cannot modify allowlist for ended webinar", 400);
     }
 
+    // Only the list types the webinar's registration uses: phone-only takes
+    // phones, Google-only (or older webinars without a method) takes emails.
+    const method = webinar.registrationMethod ?? "google";
+    const allowed =
+      method === "either" ? ["email", "phone"] : [method === "phone" ? "phone" : "email"];
+    if (!allowed.includes(type)) {
+      throw new ApiError(
+        type === "email"
+          ? "This webinar uses phone registration, so it takes a phone number list"
+          : "This webinar uses Google registration, so it takes an email list",
+        400,
+      );
+    }
+
     // Parse values
     const parsedValues = parseValues(values, type);
     if (parsedValues.length === 0) {

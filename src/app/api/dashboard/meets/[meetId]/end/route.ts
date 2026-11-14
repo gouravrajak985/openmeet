@@ -8,7 +8,7 @@ import {
 } from "@/server/middleware/user-auth-middleware";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { endSession } from "@/server/services/server/server.services";
-import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
+import { StatusType } from "@/server/types/conferenceroom.types";
 
 function getMeetIdFromPath(request: UserAuthenticatedRequest): string | null {
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);

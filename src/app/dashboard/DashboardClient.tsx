@@ -247,13 +247,11 @@ export default function DashboardClient({ session }: DashboardClientProps) {
       <div className="min-h-screen bg-md-surface flex flex-col justify-center items-center p-6">
         <div className="text-center max-w-md">
           {/* Logo */}
-          <div className="mb-8 w-20 h-20 mx-auto rounded-2xl bg-md-primary flex items-center justify-center shadow-lg shadow-md-primary/20">
-            <Video className="w-10 h-10 text-md-on-primary" />
+          <div className="mb-8 flex items-center justify-center gap-3">
+            <span className="text-4xl font-bold text-md-primary">SheryMeet</span>
           </div>
 
-          <h1 className="text-4xl font-bold text-md-on-surface mb-4">
-            Shery<span className="text-md-primary">Meet</span> Dashboard
-          </h1>
+          <h1 className="text-4xl font-bold text-md-on-surface mb-4">Dashboard</h1>
           <p className="text-md-on-surface-variant mb-8">
             Sign in to create instant video meetings
           </p>
@@ -294,12 +292,7 @@ export default function DashboardClient({ session }: DashboardClientProps) {
       <header className="sticky top-0 z-30 border-b border-md-outline-variant bg-md-surface/90 backdrop-blur">
         <div className="w-full px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between">
           <div className="flex items-center gap-2 sm:gap-3">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-md-primary flex items-center justify-center">
-              <Video className="w-4 h-4 sm:w-5 sm:h-5 text-md-on-primary" />
-            </div>
-            <span className="text-lg sm:text-xl font-bold text-md-on-surface">
-              Shery<span className="text-md-primary">Meet</span>
-            </span>
+            <span className="text-lg sm:text-xl font-bold text-md-primary">SheryMeet</span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">

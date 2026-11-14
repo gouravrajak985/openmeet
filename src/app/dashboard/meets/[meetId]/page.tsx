@@ -228,11 +228,8 @@ export default function MeetDetailPage() {
               <ArrowLeft className="w-5 h-5 text-md-on-surface-variant" />
             </button>
             <Link href="/dashboard" className="flex items-center gap-2 sm:gap-3">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-md-primary flex items-center justify-center">
-                <Video className="w-4 h-4 sm:w-5 sm:h-5 text-md-on-primary" />
-              </div>
-              <span className="text-lg sm:text-xl font-bold text-md-on-surface hidden sm:inline">
-                Shery<span className="text-md-primary">Meet</span>
+              <span className="text-lg sm:text-xl font-bold text-md-primary hidden sm:inline">
+                SheryMeet
               </span>
             </Link>
           </div>

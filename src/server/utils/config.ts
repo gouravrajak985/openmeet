@@ -38,7 +38,7 @@ const envSchema = z.object({
   // MSG91 OTP Configuration
   MSG91_AUTH_KEY: z.string().optional(),
   MSG91_TEMPLATE_ID: z.string().optional(),
-  OTP_EXPIRY_MINUTES: z.coerce.number().int().positive().default(5),
+  OTP_EXPIRY_MINUTES: z.string().default("5"),
 });
 
 function collectRawEnv() {

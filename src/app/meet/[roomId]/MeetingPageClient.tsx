@@ -658,8 +658,8 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       toast.error("Please enter your name");
       return;
     }
-    if (phoneOtp.length !== 6 || !/^\d+$/.test(phoneOtp)) {
-      toast.error("Please enter a valid 6-digit OTP");
+    if (phoneOtp.length !== 4 || !/^\d+$/.test(phoneOtp)) {
+      toast.error("Please enter a valid 4-digit OTP");
       return;
     }
     const cleaned = phoneNumber.replace(/\D/g, "").replace(/^0+/, "");
@@ -1125,16 +1125,16 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                 <input
                   type="text"
                   value={phoneOtp}
-                  onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="Enter 6-digit OTP"
+                  onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  placeholder="Enter 4-digit OTP"
                   className="w-full px-4 py-3 bg-md-surface-container border border-md-outline-variant rounded-lg text-md-on-surface placeholder:text-md-on-surface-variant/50 focus:outline-none focus:border-md-primary tracking-widest text-center text-lg"
-                  maxLength={6}
+                  maxLength={4}
                 />
               </div>
               <button
                 type="button"
                 onClick={handleVerifyOtp}
-                disabled={isVerifyingOtp || phoneOtp.length !== 6 || !phoneName.trim()}
+                disabled={isVerifyingOtp || phoneOtp.length !== 4 || !phoneName.trim()}
                 className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer disabled:opacity-60 disabled:pointer-events-none"
               >
                 {isVerifyingOtp && <Loader2 className="w-5 h-5 short:w-4 short:h-4 animate-spin" />}

@@ -57,12 +57,6 @@ async function sendOtpHandler(request: AuthenticatedRequest): Promise<Response> 
       );
     }
 
-    // Limit SMS per number before any lookup (each send opens new verify attempts).
-    const sends = await getStore().checkRateLimit(`otp-send:${normalizedPhone}`, 3, 10 * 60);
-    if (!sends.allowed) {
-      throw new ApiError("Too many OTP requests. Please try again in a few minutes.", 429);
-    }
-
     // Get webinar details
     const webinar = await ConferenceRoomDao.getConferenceRoom({ roomId: webinarId });
     if (!webinar) {

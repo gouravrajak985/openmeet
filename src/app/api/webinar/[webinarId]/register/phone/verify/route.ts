@@ -31,7 +31,7 @@ import { IParticipant, ParticipantRole } from "@/types/roles";
 
 const verifyOtpSchema = z.object({
   phone: z.string().min(10, "Phone number is required").max(15),
-  otp: z.string().regex(/^\d{6}$/, "OTP must be 6 digits"),
+  otp: z.string().regex(/^\d{4}$/, "OTP must be 4 digits"),
   name: z.string().min(1, "Name is required").max(100, "Name too long"),
 });
 
@@ -93,19 +93,6 @@ async function verifyOtpHandler(request: AuthenticatedRequest): Promise<Response
     // Check if webinar has ended
     if (webinar.status === StatusType.Ended) {
       throw new ApiError("This webinar has already ended", 400);
-    }
-
-    // Verify OTP with MSG91
-    // A 6-digit code has 1,000,000 values: still cap guesses per number for the OTP's
-    // lifetime, whatever IP or webinar they come from (MSG91 binds the OTP to
-    // the number, so a per-webinar key could be bypassed by switching IDs).
-    const attempts = await getStore().checkRateLimit(
-      `otp-verify:${normalizedPhone}`,
-      OTP_VERIFY_ATTEMPTS,
-      config.OTP_EXPIRY_MINUTES * 60,
-    );
-    if (!attempts.allowed) {
-      throw new ApiError("Too many attempts. Please request a new OTP later.", 429);
     }
 
     const otpResult = await verifyOtp(normalizedPhone, otp);
@@ -221,16 +208,11 @@ async function generateTokenForPhone(
 
 async function setPhoneSession(webinarId: string, phone: string): Promise<void> {
   const cookieStore = await cookies();
-
-  // Signed (HMAC over webinarId + phone): a hand-written or copied value is
-  // rejected by the session endpoint. Ends when the webinar ends (the session
-  // endpoint checks status) or the browser closes.
   cookieStore.set(phoneSessionCookieName(webinarId), signPhoneSession(webinarId, phone), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    // No maxAge = session cookie (expires when browser closes)
   });
 }
 

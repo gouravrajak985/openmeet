@@ -54,14 +54,9 @@ export async function sendOtp(phone: string): Promise<{ success: boolean; error?
     return { success: false, error: "Invalid phone number" };
   }
 
-  const mobile = `91${normalized}`;
-
+  const mobile = `+91${normalized}`;
   try {
     const url = new URL(`${MSG91_BASE}/otp`);
-    url.searchParams.set("template_id", config.MSG91_TEMPLATE_ID!);
-    url.searchParams.set("mobile", mobile);
-    url.searchParams.set("otp_expiry", String(config.OTP_EXPIRY_MINUTES));
-    url.searchParams.set("otp_length", "6");
 
     const res = await fetch(url.toString(), {
       method: "POST",
@@ -69,6 +64,12 @@ export async function sendOtp(phone: string): Promise<{ success: boolean; error?
         authkey: config.MSG91_AUTH_KEY!,
         "Content-Type": "application/json",
       },
+      body: JSON.stringify({
+        template_id: config.MSG91_TEMPLATE_ID,
+        mobile: mobile,
+        otp_expiry: config.OTP_EXPIRY_MINUTES || "5",
+        otp_length: "4",
+      }),
     });
 
     const data = (await res.json().catch(() => ({}))) as { type?: string; message?: string };
@@ -104,25 +105,21 @@ export async function verifyOtp(
     return { success: false, error: "Invalid phone number" };
   }
 
-  const mobile = `91${normalized}`;
+  const mobile = `+91${normalized}`;
 
   try {
     const url = new URL(`${MSG91_BASE}/otp/verify`);
     url.searchParams.set("mobile", mobile);
     url.searchParams.set("otp", otp);
-
     const res = await fetch(url.toString(), {
       method: "GET",
       headers: { authkey: config.MSG91_AUTH_KEY! },
     });
-
     const data = (await res.json().catch(() => ({}))) as { type?: string; message?: string };
-
     if (res.ok && data.type === "success") {
       logger.info("OTP verified successfully", { phone: maskPhone(normalized) });
       return { success: true };
     }
-
     logger.warn("OTP verification failed", { phone: maskPhone(normalized), type: data.type });
     return { success: false, error: data.message || "Invalid OTP" };
   } catch (error) {

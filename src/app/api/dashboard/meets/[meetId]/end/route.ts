@@ -31,26 +31,24 @@ async function endMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
     if (!meetId) {
       throw new ApiError("Meet ID is required", 400);
     }
-
-    // Find by roomId or roomCode - must be owned by user
+    // Find by roomId or roomCode - must be owned by user (either meeting or webinar)
     const meet = await ConferenceRoomDao.getConferenceRoom({
       $or: [{ roomId: meetId }, { roomCode: meetId }],
-      type: ConferenceRoomType.Meeting,
       createdBy: user._id.toString(),
-    } as any);
+    });
 
     if (!meet) {
-      throw new ApiError("Meet not found", 404);
+      throw new ApiError("Session not found", 404);
     }
 
     if (meet.status === StatusType.Ended) {
-      return ApiResponse.success({ message: "Meet already ended" });
+      return ApiResponse.success({ message: "Session already ended" });
     }
 
-    // End the meeting
+    // End the session
     await endSession({ roomId: meet.roomId });
 
-    return ApiResponse.success({ message: "Meet ended successfully" });
+    return ApiResponse.success({ message: "Session ended successfully" });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to end meet");
   }

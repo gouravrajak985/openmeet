@@ -395,6 +395,10 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                       setGateStatus(GateStatus.WEBINAR_REJECTED);
                       return;
                     }
+                  } else if (regStatus.success) {
+                    // User is authenticated but not registered - show registration form
+                    setGateStatus(GateStatus.WEBINAR_REGISTER);
+                    return;
                   }
                 }
                 setGateStatus(GateStatus.WEBINAR_CHOOSE_METHOD);

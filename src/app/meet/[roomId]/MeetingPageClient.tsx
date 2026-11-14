@@ -583,6 +583,28 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   const checkRegistrationStatus = useCallback(async () => {
     setIsCheckingStatus(true);
     try {
+      // For phone users, check phone session
+      if (phoneStep === "otp" || phoneNumber) {
+        const phoneSession = await checkPhoneSession(roomId);
+        if (phoneSession.success && phoneSession.data?.hasSession) {
+          if (phoneSession.data.status === "approved" && phoneSession.data.token) {
+            setActiveToken(phoneSession.data.token);
+            verifyParamsRef.current = { token: phoneSession.data.token, password: "" };
+            const detailsRes = await getMeetingDetails(roomId, phoneSession.data.token);
+            const isActive = detailsRes.data?.status === StatusType.Active;
+            setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
+            toast.success("You've been approved! You can now join.");
+            return;
+          } else if (phoneSession.data.status === "pending") {
+            toast.info("Still waiting for host approval");
+            return;
+          }
+        }
+        toast.info("Still waiting for host approval");
+        return;
+      }
+
+      // For Google users
       const regStatus = await getWebinarRegistrationStatus(roomId);
       if (!regStatus.success) {
         toast.error(regStatus.message || "Could not check status");
@@ -610,7 +632,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
     } finally {
       setIsCheckingStatus(false);
     }
-  }, [roomId]);
+  }, [roomId, phoneStep, phoneNumber]);
 
   // Redirect to Google login for registered webinars
   const handleWebinarLogin = useCallback(() => {

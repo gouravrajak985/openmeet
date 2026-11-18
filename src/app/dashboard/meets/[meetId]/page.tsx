@@ -18,6 +18,7 @@ import {
   Link2,
   CalendarClock,
   Settings2,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -105,27 +106,54 @@ export default function MeetDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isEnding, setIsEnding] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
 
   useEffect(() => {
-    async function fetchMeet() {
+    let cancelled = false;
+    async function loadMeet() {
       try {
         const res = await fetch(`/api/dashboard/meets/${meetId}`);
         const data = await res.json();
-
+        if (cancelled) return;
         if (!res.ok || !data.success) {
           throw new Error(data.message || "Failed to fetch meet");
         }
-
         setMeet(data.data);
+        setLastRefreshed(new Date());
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to fetch meet");
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to fetch meet");
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     }
-
-    fetchMeet();
+    loadMeet();
+    return () => {
+      cancelled = true;
+    };
   }, [meetId]);
+
+  const handleRefreshUrl = async () => {
+    setIsRefreshing(true);
+    try {
+      const res = await fetch(`/api/dashboard/meets/${meetId}`);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "Failed to refresh");
+      }
+      setMeet(data.data);
+      setLastRefreshed(new Date());
+      toast.success("Host URL refreshed with new token");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to refresh URL");
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const copyToClipboard = async (text: string, field: string) => {
     try {
@@ -196,6 +224,7 @@ export default function MeetDetailPage() {
       hint: "Opens the room with host controls. Keep this private.",
       value: meet.startUrl,
       openable: true,
+      refreshable: true,
     },
     {
       key: "joinUrl",
@@ -205,6 +234,7 @@ export default function MeetDetailPage() {
         : "Anyone with this link can join by entering their name.",
       value: meet.joinUrl,
       openable: false,
+      refreshable: false,
     },
   ];
 
@@ -334,7 +364,22 @@ export default function MeetDetailPage() {
               <div className="space-y-5">
                 {linkRows.map((row) => (
                   <div key={row.key}>
-                    <p className="text-xs font-semibold text-md-on-surface mb-1.5">{row.label}</p>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <p className="text-xs font-semibold text-md-on-surface">{row.label}</p>
+                      {row.refreshable && meet.status !== "ended" && (
+                        <button
+                          onClick={handleRefreshUrl}
+                          disabled={isRefreshing}
+                          className="inline-flex items-center gap-1.5 text-xs text-md-primary hover:text-md-primary-hover disabled:opacity-50"
+                          title="Generate new token (use if link expired)"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+                          />
+                          {isRefreshing ? "Refreshing..." : "Refresh token"}
+                        </button>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5 rounded-xl bg-md-surface-container-low border border-md-outline-variant/50 pl-3 pr-1 py-1">
                       <input
                         type="text"
@@ -366,7 +411,18 @@ export default function MeetDetailPage() {
                         </a>
                       )}
                     </div>
-                    <p className="text-xs text-md-on-surface-variant mt-1.5">{row.hint}</p>
+                    <div className="flex items-center justify-between mt-1.5">
+                      <p className="text-xs text-md-on-surface-variant">{row.hint}</p>
+                      {row.refreshable && lastRefreshed && (
+                        <p className="text-xs text-md-on-surface-variant">
+                          Token generated{" "}
+                          {lastRefreshed.toLocaleTimeString(undefined, {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

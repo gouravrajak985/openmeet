@@ -16,6 +16,8 @@ const envSchema = z.object({
   LIVEKIT_TOKEN_TTL: z.string().default("2h"),
   ROOM_EMPTY_TIMEOUT: z.coerce.number().int().positive().default(300),
   MAX_PARTICIPANTS: z.coerce.number().int().positive().default(50),
+  IP_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(500),
+  IP_RATE_LIMIT_BURST_PER_10S: z.coerce.number().int().positive().default(125),
   AUDIT_LOG_TTL_DAYS: z.coerce.number().int().positive().default(90),
   AWS_REGION: z.string().default("ap-south-1"),
   AWS_TRANSCRIBE_REGION: z.string().default("us-east-1"),
@@ -28,6 +30,15 @@ const envSchema = z.object({
   LOG_FORMAT: z.enum(["json", "pretty"]).optional(),
   // URL the egress agent will use to load the recorder view (may differ from NEXT_PUBLIC_API_URL if egress runs in a different network)
   RECORDING_BASE_URL: z.string().optional(),
+  // Google OAuth (for dashboard login)
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  // NextAuth secret
+  AUTH_SECRET: z.string().optional(),
+  // MSG91 OTP Configuration
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_TEMPLATE_ID: z.string().optional(),
+  OTP_EXPIRY_MINUTES: z.string().default("5"),
 });
 
 function collectRawEnv() {
@@ -41,6 +52,8 @@ function collectRawEnv() {
     LIVEKIT_TOKEN_TTL: process.env.LIVEKIT_TOKEN_TTL,
     ROOM_EMPTY_TIMEOUT: process.env.ROOM_EMPTY_TIMEOUT,
     MAX_PARTICIPANTS: process.env.MAX_PARTICIPANTS,
+    IP_RATE_LIMIT_PER_MINUTE: process.env.IP_RATE_LIMIT_PER_MINUTE,
+    IP_RATE_LIMIT_BURST_PER_10S: process.env.IP_RATE_LIMIT_BURST_PER_10S,
     ENCRYPTION_MASTER_KEY: process.env.ENCRYPTION_MASTER_KEY,
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
     WEBSITE_URL: process.env.WEBSITE_URL,
@@ -56,6 +69,12 @@ function collectRawEnv() {
     AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME,
     AWS_S3_REGION: process.env.AWS_S3_REGION,
     RECORDING_BASE_URL: process.env.RECORDING_BASE_URL,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    AUTH_SECRET: process.env.AUTH_SECRET,
+    MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY,
+    MSG91_TEMPLATE_ID: process.env.MSG91_TEMPLATE_ID,
+    OTP_EXPIRY_MINUTES: process.env.OTP_EXPIRY_MINUTES,
   };
 }
 

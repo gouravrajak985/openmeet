@@ -1,23 +1,26 @@
 import { NextRequest } from "next/server";
 import { ApiError, ApiResponse } from "@/server/utils/api-helper";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import {
   startRoomRecording,
   stopRoomRecording,
   getActiveRoomEgress,
 } from "@/server/services/livekit/egress";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
-import { StatusType } from "@/server/types/conferenceroom.types";
+import { RecordingDao } from "@/server/dao/recording-dao";
+import { RecordingStatus, StatusType } from "@/server/types/conferenceroom.types";
 import { dbConnect } from "@/server/utils/db-connect";
-import Recording from "@/server/models/recording-model";
 import { config } from "@/server/utils/config";
 
 async function validateRequest(request: NextRequest, roomId: string) {
   const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw new ApiError("Room token required", 401);
 
-  const verified = await verifyRoomToken(token, roomId);
-  if (!verified.roomAdmin) throw new ApiError("Only hosts can control recording", 403);
+  const verified = await requireRoomAdmin(
+    token,
+    roomId,
+    "Only the host or co-host can control recording",
+  );
 
   const room = await ConferenceRoomDao.getConferenceRoom({ roomId });
   if (!room || room.status !== StatusType.Active) {
@@ -39,9 +42,9 @@ export async function GET(
     await dbConnect();
 
     // Check MongoDB for active recording first
-    const activeRecording = await Recording.findOne({
+    const activeRecording = await RecordingDao.getRecording({
       roomId,
-      recordingStatus: { $in: ["starting", "recording"] },
+      recordingStatus: { $in: [RecordingStatus.STARTING, RecordingStatus.RECORDING] },
     });
 
     // Also verify with LiveKit
@@ -50,7 +53,7 @@ export async function GET(
     return ApiResponse.success({
       isRecording: !!activeRecording || !!activeEgress,
       egressId: activeRecording?.egressId || activeEgress?.egressId || null,
-      status: activeRecording?.recordingStatus || (activeEgress ? "recording" : null),
+      status: activeRecording?.recordingStatus || (activeEgress ? RecordingStatus.RECORDING : null),
     });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to get recording status");
@@ -84,9 +87,9 @@ export async function POST(
     }
 
     // Double-check no active recording in MongoDB
-    const existingRecording = await Recording.findOne({
+    const existingRecording = await RecordingDao.getRecording({
       roomId,
-      recordingStatus: { $in: ["starting", "recording"] },
+      recordingStatus: { $in: [RecordingStatus.STARTING, RecordingStatus.RECORDING] },
     });
 
     if (existingRecording) {
@@ -120,11 +123,11 @@ export async function POST(
     }
 
     // Create recording document
-    await Recording.create({
-      conferenceRoomId: updatedRoom._id,
+    await RecordingDao.createRecording({
+      conferenceRoomId: String(updatedRoom._id),
       roomId,
       egressId: egressInfo.egressId,
-      recordingStatus: "recording",
+      recordingStatus: RecordingStatus.RECORDING,
       startedAt: new Date(),
       s3Bucket: config.AWS_S3_BUCKET_NAME,
       s3Region: config.AWS_S3_REGION,
@@ -134,7 +137,7 @@ export async function POST(
     return ApiResponse.success({
       isRecording: true,
       egressId: egressInfo.egressId,
-      status: "recording",
+      status: RecordingStatus.RECORDING,
     });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to start recording");
@@ -155,26 +158,19 @@ export async function DELETE(
     await validateRequest(request, roomId);
     await dbConnect();
 
-    // Find active recording in MongoDB
-    const activeRecording = await Recording.findOne({
+    // Find active recording in MongoDB using DAO
+    const activeRecording = await RecordingDao.getRecording({
       roomId,
-      recordingStatus: { $in: ["starting", "recording"] },
+      recordingStatus: { $in: [RecordingStatus.STARTING, RecordingStatus.RECORDING] },
     });
 
     // Try to stop via LiveKit (may fail if egress already stopped)
+    // The webhook will handle updating Recording status with file info, duration, etc.
     let stoppedEgress = null;
     try {
       stoppedEgress = await stopRoomRecording(roomId);
     } catch {
       // Ignore LiveKit errors - egress may already be stopped
-    }
-
-    // Update MongoDB recording status
-    if (activeRecording) {
-      await Recording.findByIdAndUpdate(activeRecording._id, {
-        recordingStatus: "completed",
-        endedAt: new Date(),
-      });
     }
 
     // Always update conference room flag
@@ -192,7 +188,7 @@ export async function DELETE(
     return ApiResponse.success({
       isRecording: false,
       egressId: stoppedEgress?.egressId || activeRecording?.egressId,
-      status: "completed",
+      status: RecordingStatus.COMPLETED,
     });
   } catch (error) {
     // Ensure flag is reset even on error

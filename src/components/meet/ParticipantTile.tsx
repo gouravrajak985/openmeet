@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
   Participant,
   Track,
@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { getAvatarUrl } from "@/lib/avatar";
-import VideoEnhancer from "./VideoEnhancer";
 
 interface ParticipantTileProps {
   participant: Participant;
@@ -33,13 +32,13 @@ interface ParticipantTileProps {
   isVirtual?: boolean;
   pinned?: boolean;
   onPinToggle?: () => void;
+  /** Room-wide change counter. Ignored: each tile listens to its own participant. */
   updateKey?: number;
   tileWidth?: number;
   tileHeight?: number;
-  enhanceVideo?: boolean;
 }
 
-export default function ParticipantTile({
+function ParticipantTile({
   participant,
   isLocal,
   className = "",
@@ -49,15 +48,14 @@ export default function ParticipantTile({
   onPinToggle,
   tileWidth,
   tileHeight,
-  updateKey,
-  enhanceVideo = false,
 }: ParticipantTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const tileRef = useRef<HTMLDivElement | null>(null);
 
+  // Remote microphone audio is not played here: ConferenceRoom renders one
+  // RemoteParticipantAudio per remote participant, so a speaker is heard in
+  // every layout (spotlight, content-first, ...) even without a tile.
   const [videoTrack, setVideoTrack] = useState<Track | null>(null);
-  const [audioTrack, setAudioTrack] = useState<Track | null>(null);
   const [, forceUpdate] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -73,9 +71,7 @@ export default function ParticipantTile({
         await document.exitFullscreen();
         setIsFullscreen(false);
       }
-    } catch (err) {
-      console.error("Fullscreen error:", err);
-    }
+    } catch (err) {}
   };
 
   // Listen for fullscreen changes (e.g., user presses Escape)
@@ -87,43 +83,15 @@ export default function ParticipantTile({
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
-  // Fix adaptive streaming when VideoEnhancer hides the actual video element.
-  // Manually set video quality/dimensions so LiveKit sends appropriate quality.
+  // In fullscreen, ask for the top simulcast layer; otherwise adaptive
+  // streaming picks the layer that fits the tile.
   useEffect(() => {
-    if (isLocal || !videoTrack) return;
-
-    // Find the video publication for this track
+    if (isLocal || !videoTrack || !isFullscreen) return;
     const pub = Array.from(participant.videoTrackPublications.values()).find(
       (p) => p.track === videoTrack,
     ) as RemoteTrackPublication | undefined;
-
-    if (!pub || !pub.setVideoDimensions) return;
-
-    // Determine target dimensions based on tile size and fullscreen state
-    let width = tileWidth || 640;
-    let height = tileHeight || 480;
-
-    if (isFullscreen) {
-      // Request full quality in fullscreen
-      width = window.screen.width;
-      height = window.screen.height;
-    } else if (pinned) {
-      // Pinned tiles are typically larger
-      width = Math.max(width, 1280);
-      height = Math.max(height, 720);
-    }
-
-    // When enhanceVideo is true, the video element is hidden so adaptive streaming
-    // can't detect the display size. We manually set dimensions.
-    if (enhanceVideo) {
-      pub.setVideoDimensions({ width, height });
-    }
-
-    // Also set quality hint for fullscreen
-    if (isFullscreen && pub.setVideoQuality) {
-      pub.setVideoQuality(VideoQuality.HIGH);
-    }
-  }, [videoTrack, participant, isLocal, tileWidth, tileHeight, isFullscreen, pinned, enhanceVideo]);
+    pub?.setVideoQuality?.(VideoQuality.HIGH);
+  }, [videoTrack, participant, isLocal, isFullscreen]);
 
   // Determine tile size mode for responsive styling
   const isCompact = (tileWidth && tileWidth < 180) || (tileHeight && tileHeight < 140);
@@ -146,56 +114,88 @@ export default function ParticipantTile({
 
   // Force re-renders when tracks change
   useEffect(() => {
-    // Initial sync
+    // Initial sync - find camera track specifically (not screen share)
     const syncTracks = () => {
-      const vPub = Array.from(participant.videoTrackPublications.values()).find((pub) => pub.track);
-      const aPub = Array.from(participant.audioTrackPublications.values()).find((pub) => pub.track);
+      // Helper to check if a track is valid and usable
+      const isValidTrack = (track: Track | undefined): track is Track => {
+        if (!track) return false;
+        // Check if the track has a valid media stream track
+        const mst = track.mediaStreamTrack;
+        if (!mst) return false;
+        // Skip ended tracks
+        if (mst.readyState === "ended") return false;
+        return true;
+      };
+
+      // Prefer camera source, fallback to any video track with a valid track object
+      const vPub =
+        Array.from(participant.videoTrackPublications.values()).find(
+          (pub) => isValidTrack(pub.track) && pub.source === Track.Source.Camera,
+        ) ||
+        Array.from(participant.videoTrackPublications.values()).find((pub) =>
+          isValidTrack(pub.track),
+        );
 
       setVideoTrack(vPub?.track || null);
-      setAudioTrack(aPub?.track || null);
+      // Mic/camera icons read participant state directly; refresh them.
       forceUpdate((n) => n + 1);
     };
 
-    // For remote participants, ensure we subscribe to any unsubscribed tracks
-    // This handles the case where a panelist publishes after being promoted
+    // Remote tracks are auto-subscribed. Only subscribe a track that is not,
+    // e.g. a panelist who starts publishing after promotion. Never force
+    // setEnabled(true): adaptive streaming pauses off-screen tiles and picks
+    // the simulcast layer that fits the tile, which is what keeps CPU and
+    // bandwidth down when many people are in the room.
+    const pendingTimers: ReturnType<typeof setTimeout>[] = [];
     const ensureSubscribed = () => {
-      if (isLocal || !(participant instanceof RemoteParticipant)) return;
-
-      let subscribed = false;
-      for (const pub of participant.videoTrackPublications.values()) {
+      if (isLocal || !(participant instanceof RemoteParticipant)) return false;
+      let waiting = false;
+      for (const pub of [
+        ...participant.videoTrackPublications.values(),
+        ...participant.audioTrackPublications.values(),
+      ]) {
         const remotePub = pub as RemoteTrackPublication;
-        if (!remotePub.isSubscribed && remotePub.trackSid) {
-          remotePub.setSubscribed(true);
-          remotePub.setEnabled(true);
-          subscribed = true;
-        }
+        if (!remotePub.trackSid) continue;
+        if (!remotePub.isSubscribed) remotePub.setSubscribed(true);
+        if (!remotePub.track) waiting = true;
       }
-      for (const pub of participant.audioTrackPublications.values()) {
-        const remotePub = pub as RemoteTrackPublication;
-        if (!remotePub.isSubscribed && remotePub.trackSid) {
-          remotePub.setSubscribed(true);
-          remotePub.setEnabled(true);
-          subscribed = true;
-        }
-      }
-      return subscribed;
+      return waiting;
     };
 
-    // Retry subscription with delay if tracks aren't immediately available
+    // If a subscribed track has not arrived yet, check again a few times.
     const ensureSubscribedWithRetry = () => {
-      const didSubscribe = ensureSubscribed();
-      if (didSubscribe) {
-        // If we subscribed, wait a bit for the track to become available then sync
-        setTimeout(() => {
-          syncTracks();
-        }, 500);
+      if (!ensureSubscribed()) return;
+      for (const delay of [300, 1000, 2500]) {
+        pendingTimers.push(
+          setTimeout(() => {
+            ensureSubscribed();
+            syncTracks();
+          }, delay),
+        );
+      }
+    };
+
+    // Poll for track availability when we have publications but no track
+    const checkForNewTracks = () => {
+      const hasVideoPub = participant.videoTrackPublications.size > 0;
+      const hasAudioPub = participant.audioTrackPublications.size > 0;
+      const currentVideoTrack = Array.from(participant.videoTrackPublications.values()).find(
+        (pub) => pub.track && pub.source === Track.Source.Camera,
+      );
+      const currentAudioTrack = Array.from(participant.audioTrackPublications.values()).find(
+        (pub) => pub.track && pub.source === Track.Source.Microphone,
+      );
+
+      // If we have a publication but no track, something may be waiting to subscribe
+      if ((hasVideoPub && !currentVideoTrack) || (hasAudioPub && !currentAudioTrack)) {
+        ensureSubscribedWithRetry();
       }
     };
 
     syncTracks();
     ensureSubscribedWithRetry();
 
-    // Event listeners
+    // Event listeners (this effect runs once per participant, not per room event)
     const handleTrackSubscribed = () => syncTracks();
     const handleTrackUnsubscribed = () => syncTracks();
     const handleTrackMuted = () => syncTracks();
@@ -203,9 +203,15 @@ export default function ParticipantTile({
 
     // When a track is published, ensure we subscribe to it
     const handleTrackPublished = () => {
+      checkForNewTracks();
       ensureSubscribedWithRetry();
       syncTracks();
     };
+
+    // Handle subscription status changes (fires when track becomes available after subscription)
+    const handleSubscriptionStatusChanged = () => syncTracks();
+    // Role badge, name and signal icon change without a track event.
+    const handleInfoChanged = () => forceUpdate((n) => n + 1);
 
     participant.on(ParticipantEvent.TrackSubscribed, handleTrackSubscribed);
     participant.on(ParticipantEvent.TrackUnsubscribed, handleTrackUnsubscribed);
@@ -213,27 +219,39 @@ export default function ParticipantTile({
     participant.on(ParticipantEvent.TrackUnpublished, syncTracks);
     participant.on(ParticipantEvent.TrackMuted, handleTrackMuted);
     participant.on(ParticipantEvent.TrackUnmuted, handleTrackUnmuted);
-    participant.on(ParticipantEvent.IsSpeakingChanged, syncTracks);
-
-    // Periodic check to catch any missed tracks (runs 3 times over 3 seconds after mount)
-    const retryIntervals = [500, 1500, 3000];
-    const retryTimers = retryIntervals.map((delay) =>
-      setTimeout(() => {
-        ensureSubscribedWithRetry();
-      }, delay),
+    participant.on(
+      ParticipantEvent.TrackSubscriptionStatusChanged,
+      handleSubscriptionStatusChanged,
     );
+    // The local participant reports its own publishes with Local* events.
+    participant.on(ParticipantEvent.LocalTrackPublished, syncTracks);
+    participant.on(ParticipantEvent.LocalTrackUnpublished, syncTracks);
+    participant.on(ParticipantEvent.ParticipantMetadataChanged, handleInfoChanged);
+    participant.on(ParticipantEvent.ParticipantNameChanged, handleInfoChanged);
+    participant.on(ParticipantEvent.ConnectionQualityChanged, handleInfoChanged);
+
+    // One late check for a track that was published while this tile mounted.
+    pendingTimers.push(setTimeout(checkForNewTracks, 1500));
 
     return () => {
-      retryTimers.forEach(clearTimeout);
+      pendingTimers.forEach(clearTimeout);
       participant.off(ParticipantEvent.TrackSubscribed, handleTrackSubscribed);
       participant.off(ParticipantEvent.TrackUnsubscribed, handleTrackUnsubscribed);
       participant.off(ParticipantEvent.TrackPublished, handleTrackPublished);
       participant.off(ParticipantEvent.TrackUnpublished, syncTracks);
       participant.off(ParticipantEvent.TrackMuted, handleTrackMuted);
       participant.off(ParticipantEvent.TrackUnmuted, handleTrackUnmuted);
-      participant.off(ParticipantEvent.IsSpeakingChanged, syncTracks);
+      participant.off(
+        ParticipantEvent.TrackSubscriptionStatusChanged,
+        handleSubscriptionStatusChanged,
+      );
+      participant.off(ParticipantEvent.LocalTrackPublished, syncTracks);
+      participant.off(ParticipantEvent.LocalTrackUnpublished, syncTracks);
+      participant.off(ParticipantEvent.ParticipantMetadataChanged, handleInfoChanged);
+      participant.off(ParticipantEvent.ParticipantNameChanged, handleInfoChanged);
+      participant.off(ParticipantEvent.ConnectionQualityChanged, handleInfoChanged);
     };
-  }, [participant, updateKey, isLocal]);
+  }, [participant, isLocal]);
 
   // True only while the <video> element is actually receiving frames. The
   // camera takes ~0.5-2s to warm up after unmute (LiveKit stops the physical
@@ -276,17 +294,6 @@ export default function ParticipantTile({
     return () => cancelAnimationFrame(raf);
   }, [videoMuted]);
 
-  // Handle audio element binding (remote only to avoid local echo)
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el || !audioTrack || isLocal) return;
-
-    audioTrack.attach(el);
-    return () => {
-      audioTrack.detach(el);
-    };
-  }, [audioTrack, isLocal]);
-
   // Signal indicator helper
   const renderConnectionQuality = () => {
     const quality = participant.connectionQuality;
@@ -318,20 +325,8 @@ export default function ParticipantTile({
         style={{ imageRendering: "auto" }}
         className={`w-full h-full object-cover ${
           isLocal ? "transform -scale-x-100" : ""
-        } ${videoMuted || !videoTrack || !isVideoLive || isVirtual || enhanceVideo ? "hidden" : ""}`}
+        } ${videoMuted || !videoTrack || !isVideoLive || isVirtual ? "hidden" : ""}`}
       />
-
-      {/* WebGL enhanced video overlay */}
-      {enhanceVideo && videoTrack && !videoMuted && !isVirtual && (
-        <VideoEnhancer
-          videoTrack={videoTrack}
-          isLocal={isLocal}
-          enabled={isVideoLive}
-          sharpness={0.6}
-          clarity={0.35}
-          className="absolute inset-0"
-        />
-      )}
 
       {/* Avatar placeholder (camera off, or warming up before first frame) */}
       {(videoMuted || !videoTrack || !isVideoLive || isVirtual) && (
@@ -356,7 +351,6 @@ export default function ParticipantTile({
       )}
 
       {/* Audio element for remote tracks (always mounted, only active for remote tracks via ref attachment) */}
-      <audio ref={audioRef} autoPlay className="hidden" />
 
       {/* Top Indicators Overlay */}
       <div
@@ -455,3 +449,24 @@ export default function ParticipantTile({
     </div>
   );
 }
+
+/**
+ * Tiles re-render only when their own props change. `onPinToggle` is a new
+ * closure on every layout render (it only captures this participant's
+ * identity) and `updateKey` changes on any room event, so both are ignored;
+ * participant-level changes arrive through the tile's own event listeners.
+ */
+function sameTileProps(prev: ParticipantTileProps, next: ParticipantTileProps) {
+  return (
+    prev.participant === next.participant &&
+    prev.isLocal === next.isLocal &&
+    prev.className === next.className &&
+    prev.isSpeaker === next.isSpeaker &&
+    prev.isVirtual === next.isVirtual &&
+    prev.pinned === next.pinned &&
+    prev.tileWidth === next.tileWidth &&
+    prev.tileHeight === next.tileHeight
+  );
+}
+
+export default memo(ParticipantTile, sameTileProps);

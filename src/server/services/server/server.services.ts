@@ -11,6 +11,9 @@ import {
   StatusType,
   IConferenceRoom,
   ConferenceRoomType,
+  JoinType,
+  RecordingStatus,
+  RegistrationMethod,
 } from "@/server/types/conferenceroom.types";
 
 export interface EndSessionOptions {
@@ -32,6 +35,9 @@ export interface PublicMeetDetails {
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType | null;
+  /** How attendees register for a registered webinar (null = Google, legacy). */
+  registrationMethod?: RegistrationMethod | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;
@@ -45,6 +51,8 @@ export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
     roomCode: room.roomCode,
     status: room.status,
     type: room.type,
+    joinType: room.joinType || null,
+    registrationMethod: room.registrationMethod || null,
     isRecording: room.isRecording,
     isTranscription: room.isTranscription,
     hasPasscode: Boolean(room.passcode),
@@ -73,7 +81,7 @@ export async function endSession({ roomId }: EndSessionOptions): Promise<IConfer
   try {
     const activeRecordings = await RecordingDao.getRecordings({
       roomId,
-      recordingStatus: "recording",
+      recordingStatus: RecordingStatus.RECORDING,
     });
     await Promise.all(
       activeRecordings.map(async (rec) => {
@@ -83,7 +91,7 @@ export async function endSession({ roomId }: EndSessionOptions): Promise<IConfer
           await RecordingDao.updateRecording(
             { egressId: rec.egressId },
             {
-              recordingStatus: "completed",
+              recordingStatus: RecordingStatus.COMPLETED,
               endedAt: new Date(),
             },
           );
@@ -92,7 +100,7 @@ export async function endSession({ roomId }: EndSessionOptions): Promise<IConfer
           await RecordingDao.updateRecording(
             { egressId: rec.egressId },
             {
-              recordingStatus: "failed",
+              recordingStatus: RecordingStatus.FAILED,
               endedAt: new Date(),
             },
           );
@@ -151,7 +159,7 @@ export async function startSession({ roomId }: StartSessionOptions): Promise<ICo
           conferenceRoomId: String(startedConferenceRoom._id),
           roomId,
           egressId: egressInfo.egressId,
-          recordingStatus: "recording",
+          recordingStatus: RecordingStatus.RECORDING,
           startedAt: new Date(),
           s3Bucket: config.AWS_S3_BUCKET_NAME,
           s3Region: config.AWS_S3_REGION,

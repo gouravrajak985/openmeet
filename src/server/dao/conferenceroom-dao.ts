@@ -3,6 +3,8 @@ import ConferenceRoom from "@/server/models/conferenceroom-model";
 import {
   StatusType,
   ConferenceRoomType,
+  JoinType,
+  RegistrationMethod,
   IConferenceRoom,
   IConferenceRoomDocument,
 } from "@/server/types/conferenceroom.types";
@@ -13,11 +15,14 @@ export interface ICreateConferenceRoomInput {
   roomCode: string;
   status?: StatusType;
   type?: ConferenceRoomType;
+  joinType?: JoinType | null;
+  registrationMethod?: RegistrationMethod | null;
   startedAt?: Date | null;
   endedAt?: Date | null;
   passcode?: string | null;
   isRecording?: boolean;
   isTranscription?: boolean;
+  createdBy?: string;
 }
 
 export class ConferenceRoomDao {
@@ -74,7 +79,23 @@ export class ConferenceRoomDao {
   }
 
   /**
-   * Updates the room status to 'ended' and records the endedAt timestamp.
+   * Retrieves multiple conference rooms matching the given filter.
+   */
+  static async getConferenceRooms(
+    filter: QueryFilter<IConferenceRoom>,
+    select?: QuerySelect,
+  ): Promise<IConferenceRoom[]> {
+    await dbConnect();
+    let query = ConferenceRoom.find(filter).select("-passcode").sort({ createdAt: -1 });
+    if (select) {
+      query = query.select(select);
+    }
+    return await query.lean<IConferenceRoom[]>();
+  }
+
+  /**
+   * Updates the room status to 'ended', records the endedAt timestamp,
+   * and resets the isRecording flag.
    */
   static async endConferenceRoom(roomId: string): Promise<IConferenceRoomDocument | null> {
     await dbConnect();
@@ -84,6 +105,7 @@ export class ConferenceRoomDao {
         $set: {
           status: StatusType.Ended,
           endedAt: new Date(),
+          isRecording: false,
         },
       },
       { returnDocument: "after" },

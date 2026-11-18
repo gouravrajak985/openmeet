@@ -1,0 +1,3554 @@
+#!/bin/bash
+# ============================================================================
+#  AVIRRAV RTC - Infrastructure CLI
+#  Deploy, manage, and destroy your RTC infrastructure
+# ============================================================================
+
+set -e
+
+SCRIPT_DIR="$(dirname "$0")"
+cd "$SCRIPT_DIR"
+
+# ============================================================================
+# COLORS & STYLING
+# ============================================================================
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+PURPLE='\033[0;35m'
+CYAN='\033[0;36m'
+WHITE='\033[1;37m'
+GRAY='\033[0;90m'
+NC='\033[0m'
+BOLD='\033[1m'
+
+CHECK="${GREEN}✔${NC}"
+CROSS="${RED}✘${NC}"
+ARROW="${CYAN}➜${NC}"
+BULLET="${PURPLE}•${NC}"
+
+# ============================================================================
+# UI FUNCTIONS
+# ============================================================================
+
+print_banner() {
+    echo ""
+    echo -e "${PURPLE}╔═══════════════════════════════════════════════════════════════╗${NC}"
+    echo -e "${PURPLE}║${NC}                                                               ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}    ${WHITE}█████╗ ██╗   ██╗██╗██████╗ ██████╗  █████╗ ██╗   ██╗${NC}      ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}   ${WHITE}██╔══██╗██║   ██║██║██╔══██╗██╔══██╗██╔══██╗██║   ██║${NC}      ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}   ${WHITE}███████║██║   ██║██║██████╔╝██████╔╝███████║██║   ██║${NC}      ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}   ${WHITE}██╔══██║╚██╗ ██╔╝██║██╔══██╗██╔══██╗██╔══██║╚██╗ ██╔╝${NC}      ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}   ${WHITE}██║  ██║ ╚████╔╝ ██║██║  ██║██║  ██║██║  ██║ ╚████╔╝${NC}       ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}   ${WHITE}╚═╝  ╚═╝  ╚═══╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝${NC}        ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}                                                               ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}        ${GREEN}██████╗${NC} ${CYAN}████████╗${NC}${YELLOW} ██████╗${NC}                            ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}        ${GREEN}██╔══██╗${NC}${CYAN}╚══██╔══╝${NC}${YELLOW}██╔════╝${NC}                            ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}        ${GREEN}██████╔╝${NC}   ${CYAN}██║${NC}   ${YELLOW}██║${NC}                                 ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}        ${GREEN}██╔══██╗${NC}   ${CYAN}██║${NC}   ${YELLOW}██║${NC}                                 ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}        ${GREEN}██║  ██║${NC}   ${CYAN}██║${NC}   ${YELLOW}╚██████╗${NC}                            ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}        ${GREEN}╚═╝  ╚═╝${NC}   ${CYAN}╚═╝${NC}    ${YELLOW}╚═════╝${NC}                            ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}                                                               ${PURPLE}║${NC}"
+    echo -e "${PURPLE}║${NC}           ${GRAY}Real-Time Communication Infrastructure${NC}            ${PURPLE}║${NC}"
+    echo -e "${PURPLE}╚═══════════════════════════════════════════════════════════════╝${NC}"
+    echo ""
+}
+
+print_header() {
+    local title="$1"
+    echo ""
+    echo -e "${CYAN}┌──────────────────────────────────────────────────┐${NC}"
+    printf "${CYAN}│${NC}%*s${BOLD}${WHITE}%s${NC}%*s${CYAN}│${NC}\n" $(( (48 - ${#title}) / 2 )) "" "$title" $(( (49 - ${#title}) / 2 )) ""
+    echo -e "${CYAN}└──────────────────────────────────────────────────┘${NC}"
+}
+
+print_step() { echo -e "\n${BOLD}${WHITE}[$1/$2]${NC} ${ARROW} $3"; }
+print_ok() { echo -e "    ${CHECK} $1"; }
+print_err() { echo -e "    ${CROSS} ${RED}$1${NC}"; }
+print_error() { echo -e "    ${CROSS} ${RED}$1${NC}"; }
+print_info() { echo -e "    ${BULLET} ${GRAY}$1${NC}"; }
+print_warn() { echo -e "    ${YELLOW}⚠${NC}  ${YELLOW}$1${NC}"; }
+
+# ============================================================================
+# LOAD CONFIG
+# ============================================================================
+
+load_config() {
+    source ./config.sh
+}
+
+check_aws() {
+    if ! command -v aws &> /dev/null; then
+        print_err "AWS CLI not installed"
+        return 1
+    fi
+    if ! aws sts get-caller-identity &> /dev/null; then
+        print_err "AWS credentials not configured"
+        return 1
+    fi
+    local account=$(aws sts get-caller-identity --query 'Account' --output text)
+    print_ok "AWS Account: ${WHITE}${account}${NC}"
+    return 0
+}
+
+# ============================================================================
+# RECONCILE HELPERS
+# Each setup step creates a resource when it is missing and, when it already
+# exists, checks it against config.sh and fixes what can be fixed in place.
+# ============================================================================
+
+# get_al2023_ami
+# Latest standard Amazon Linux 2023 AMI (x86_64) from AWS's public SSM parameter.
+# A name filter like "al2023-ami-*" also matches the ECS-optimized, minimal and
+# Neuron images, which have different root volume sizes and packages.
+get_al2023_ami() {
+    aws ssm get-parameter --region "$AWS_REGION" \
+        --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+        --query 'Parameter.Value' --output text
+}
+
+# ensure_sg <name> <description>
+# Finds the SG by name inside $VPC_ID, or creates it. Sets ENSURED_SG_ID and
+# ENSURED_SG_CREATED (true/false).
+ensure_sg() {
+    local name="$1" desc="$2" id other_vpc
+    ENSURED_SG_CREATED=false
+    id=$(aws ec2 describe-security-groups --region "$AWS_REGION" \
+        --filters "Name=group-name,Values=$name" "Name=vpc-id,Values=$VPC_ID" \
+        --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null)
+    if [ -z "$id" ] || [ "$id" = "None" ]; then
+        other_vpc=$(aws ec2 describe-security-groups --region "$AWS_REGION" \
+            --filters "Name=group-name,Values=$name" \
+            --query 'SecurityGroups[0].VpcId' --output text 2>/dev/null)
+        if [ -n "$other_vpc" ] && [ "$other_vpc" != "None" ]; then
+            print_warn "SG $name also exists in another VPC ($other_vpc); creating one in $VPC_ID"
+        fi
+        id=$(aws ec2 create-security-group --region "$AWS_REGION" \
+            --group-name "$name" --description "$desc" --vpc-id "$VPC_ID" \
+            --query 'GroupId' --output text)
+        aws ec2 create-tags --region "$AWS_REGION" --resources "$id" --tags "Key=Name,Value=${name}" >/dev/null
+        ENSURED_SG_CREATED=true
+    fi
+    ENSURED_SG_ID="$id"
+}
+
+# ensure_sg_ingress <sg-id> <tcp|udp> <port|from-to> <cidr|sg-id>
+# Adds the inbound rule if it is missing. Increments SG_RULES_ADDED.
+ensure_sg_ingress() {
+    local sg="$1" proto="$2" port="$3" src="$4" out
+    local src_args
+    if [[ "$src" == sg-* ]]; then src_args=(--source-group "$src"); else src_args=(--cidr "$src"); fi
+    if out=$(aws ec2 authorize-security-group-ingress --region "$AWS_REGION" --group-id "$sg" \
+            --protocol "$proto" --port "$port" "${src_args[@]}" 2>&1); then
+        print_info "Added rule: $proto $port from $src"
+        SG_RULES_ADDED=$((SG_RULES_ADDED + 1))
+    elif echo "$out" | grep -q "InvalidPermission.Duplicate"; then
+        : # already present
+    else
+        print_err "Could not add $proto $port from $src: $out"
+        return 1
+    fi
+}
+
+# ensure_ec2_role <role> <profile> <label>
+# Creates or verifies an EC2 role: trust policy, managed policies, inline
+# SSM/ECR policy, instance profile and the role inside that profile.
+# Expects /tmp/ec2-trust-policy.json and /tmp/ssm-param-policy.json.
+ensure_ec2_role() {
+    local role="$1" profile="$2" label="$3" roles r
+    if [ -n "$(find_iam_role "$role")" ]; then
+        aws iam update-assume-role-policy --role-name "$role" \
+            --policy-document file:///tmp/ec2-trust-policy.json
+        print_ok "$label Role exists: $role (trust policy verified)"
+    else
+        aws iam create-role --role-name "$role" \
+            --assume-role-policy-document file:///tmp/ec2-trust-policy.json \
+            --tags "Key=Name,Value=${role}" >/dev/null
+        print_ok "$label Role created: $role"
+    fi
+    # attach-role-policy and put-role-policy are idempotent
+    aws iam attach-role-policy --role-name "$role" \
+        --policy-arn "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+    aws iam attach-role-policy --role-name "$role" \
+        --policy-arn "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+    aws iam put-role-policy --role-name "$role" \
+        --policy-name "SSMParameterRead" \
+        --policy-document file:///tmp/ssm-param-policy.json
+    print_ok "$label policies ensured (SSM core, CloudWatch agent, SSMParameterRead)"
+
+    if [ -z "$(find_iam_profile "$profile")" ]; then
+        aws iam create-instance-profile --instance-profile-name "$profile" >/dev/null
+        print_ok "$label Instance Profile created: $profile"
+    else
+        print_ok "$label Instance Profile exists: $profile"
+    fi
+    roles=$(aws iam get-instance-profile --instance-profile-name "$profile" \
+        --query 'InstanceProfile.Roles[].RoleName' --output text)
+    if [ "$roles" = "$role" ]; then
+        print_ok "$label profile contains $role"
+    else
+        for r in $roles; do
+            [ "$r" = "None" ] && continue
+            aws iam remove-role-from-instance-profile --instance-profile-name "$profile" --role-name "$r"
+            print_info "Removed wrong role $r from $profile"
+        done
+        aws iam add-role-to-instance-profile --instance-profile-name "$profile" --role-name "$role"
+        print_ok "$label profile now contains $role"
+    fi
+}
+
+# ensure_tg <name> <port> <health-path> <health-port|traffic-port>
+# Creates or verifies an HTTP instance target group in $VPC_ID. Sets ENSURED_TG_ARN.
+ensure_tg() {
+    local name="$1" port="$2" hpath="$3" hport="$4" arn info
+    arn=$(find_tg "$name")
+    if [ -z "$arn" ]; then
+        arn=$(aws elbv2 create-target-group --region "$AWS_REGION" \
+            --name "$name" --protocol HTTP --port "$port" --vpc-id "$VPC_ID" \
+            --health-check-path "$hpath" --health-check-port "$hport" \
+            --health-check-interval-seconds 30 --target-type instance \
+            --query 'TargetGroups[0].TargetGroupArn' --output text)
+        print_ok "Target Group created: $name"
+    else
+        info=$(aws elbv2 describe-target-groups --region "$AWS_REGION" --target-group-arns "$arn" \
+            --query 'TargetGroups[0].[VpcId,Protocol,Port,TargetType]' --output text)
+        if [ "$info" != "$(printf '%s\t%s\t%s\t%s' "$VPC_ID" HTTP "$port" instance)" ]; then
+            print_err "Target Group $name has [$info], expected [$VPC_ID HTTP $port instance]."
+            print_err "VPC/protocol/port cannot be changed in place: delete $name and re-run setup-alb."
+            return 1
+        fi
+        aws elbv2 modify-target-group --region "$AWS_REGION" --target-group-arn "$arn" \
+            --health-check-protocol HTTP --health-check-path "$hpath" --health-check-port "$hport" \
+            --health-check-interval-seconds 30 >/dev/null
+        print_ok "Target Group exists: $name (VPC/port verified, health check ensured)"
+    fi
+    ENSURED_TG_ARN="$arn"
+}
+
+# ensure_host_rule <listener-arn> <priority> <host> <tg-arn> <label>
+ensure_host_rule() {
+    local listener="$1" prio="$2" host="$3" tg="$4" label="$5" rule
+    rule=$(aws elbv2 describe-rules --region "$AWS_REGION" --listener-arn "$listener" \
+        --query "Rules[?Priority=='$prio'].RuleArn" --output text 2>/dev/null)
+    if [ -n "$rule" ] && [ "$rule" != "None" ]; then
+        aws elbv2 modify-rule --region "$AWS_REGION" --rule-arn "$rule" \
+            --conditions Field=host-header,Values="$host" \
+            --actions Type=forward,TargetGroupArn="$tg" >/dev/null
+        print_ok "$label rule verified ($host -> $label)"
+    else
+        aws elbv2 create-rule --region "$AWS_REGION" --listener-arn "$listener" \
+            --priority "$prio" \
+            --conditions Field=host-header,Values="$host" \
+            --actions Type=forward,TargetGroupArn="$tg" >/dev/null
+        print_ok "$label rule created ($host -> $label)"
+    fi
+}
+
+# build_sfu_userdata
+# Renders the SFU boot script (LiveKit config + container start) and sets
+# SFU_USERDATA (base64). Needs: AWS_REGION ECR_REGISTRY API_KEY_PARAM
+# API_SECRET_PARAM REDIS_PARAM REDIS_ENDPOINT TURN_DOMAIN SFU_ECR_REPO WEBHOOK_URLS.
+build_sfu_userdata() {
+    local u
+    WEBHOOK_YAML=""
+    if [ -n "${WEBHOOK_URLS// /}" ]; then
+        for u in $WEBHOOK_URLS; do
+            if [[ ! "$u" =~ ^https?://[^[:space:]]+$ ]]; then
+                print_err "Invalid webhook URL in WEBHOOK_URLS: $u"
+                return 1
+            fi
+        done
+        # \$API_KEY is expanded on the instance (read from SSM at boot)
+        WEBHOOK_YAML="webhook:
+  api_key: \$API_KEY
+  urls:
+"
+        for u in $WEBHOOK_URLS; do
+            WEBHOOK_YAML+="    - $u
+"
+        done
+    fi
+
+    install -m 600 /dev/null /tmp/sfu-userdata.sh
+    cat > /tmp/sfu-userdata.sh << EOFUSERDATA
+#!/bin/bash
+exec > /var/log/user-data.log 2>&1
+set -x
+
+yum update -y
+yum install -y docker jq aws-cli
+
+# Install SSM agent for remote management and logs
+yum install -y https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/linux_amd64/amazon-ssm-agent.rpm || true
+systemctl enable amazon-ssm-agent
+systemctl start amazon-ssm-agent
+
+systemctl start docker && systemctl enable docker
+
+# Login to ECR
+aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+
+# Get instance IP
+TOKEN=\$(curl -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+PRIVATE_IP=\$(curl -H "X-aws-ec2-metadata-token: \$TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
+
+# Get secrets from SSM
+API_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_KEY_PARAM} --query 'Parameter.Value' --output text)
+API_SECRET=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_SECRET_PARAM} --with-decryption --query 'Parameter.Value' --output text)
+REDIS_PASS=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${REDIS_PARAM} --with-decryption --query 'Parameter.Value' --output text)
+
+mkdir -p /etc/livekit
+cat > /etc/livekit/config.yaml << EOFCONFIG
+port: 7880
+rtc:
+  port_range_start: 50000
+  port_range_end: 60000
+  tcp_port: 7881
+  use_external_ip: true
+  node_ip: \$PRIVATE_IP
+redis:
+  address: ${REDIS_ENDPOINT}:6379
+  password: \$REDIS_PASS
+keys:
+  \$API_KEY: \$API_SECRET
+turn:
+  enabled: true
+  domain: ${TURN_DOMAIN}
+  udp_port: 3478
+${WEBHOOK_YAML}logging:
+  level: info
+EOFCONFIG
+
+docker pull ${ECR_REGISTRY}/${SFU_ECR_REPO}:latest
+docker run -d --name sfu --restart always --network host \\
+  -v /etc/livekit/config.yaml:/etc/livekit/config.yaml:ro \\
+  ${ECR_REGISTRY}/${SFU_ECR_REPO}:latest --config /etc/livekit/config.yaml
+EOFUSERDATA
+    SFU_USERDATA=$(base64 -i /tmp/sfu-userdata.sh)
+    rm -f /tmp/sfu-userdata.sh
+}
+
+# sync_sfu_userdata
+# If the SFU launch template's boot script differs from what config.sh renders
+# now (e.g. WEBHOOK_URLS changed), creates a new launch template version.
+# Sets SFU_USERDATA_CHANGED=true|false.
+sync_sfu_userdata() {
+    local current
+    SFU_USERDATA_CHANGED=false
+    build_sfu_userdata || return 1
+    current=$(aws ec2 describe-launch-template-versions --region "$AWS_REGION" \
+        --launch-template-name "$SFU_LT_NAME" --versions '$Latest' \
+        --query 'LaunchTemplateVersions[0].LaunchTemplateData.UserData' --output text)
+    if [ "$current" = "$SFU_USERDATA" ]; then
+        print_ok "SFU boot config matches config.sh"
+        return 0
+    fi
+    aws ec2 create-launch-template-version --region "$AWS_REGION" \
+        --launch-template-name "$SFU_LT_NAME" --source-version '$Latest' \
+        --version-description "SFU config update by avirrav CLI" \
+        --launch-template-data "{\"UserData\":\"$SFU_USERDATA\"}" >/dev/null
+    SFU_USERDATA_CHANGED=true
+    print_ok "SFU launch template updated with new boot config"
+}
+
+# reconcile_asg <label> <asg> <lt> <instance-type> <profile> <sg> <tg-arn> <min> <max> <subnets> <subnet-label>
+# Brings an existing ASG + launch template in line with config.sh. Changes to
+# the launch template only affect new instances; run rolling-refresh after.
+reconcile_asg() {
+    local label="$1" asg="$2" lt="$3" itype="$4" profile="$5" sg="$6" tg="$7" min="$8" max="$9"
+    local subnets="${10}" subnet_label="${11}"
+    local lt_data cur_type cur_profile cur_sgs desired cur_tgs changed=false
+
+    lt_data=$(aws ec2 describe-launch-template-versions --region "$AWS_REGION" \
+        --launch-template-name "$lt" --versions '$Latest' \
+        --query 'LaunchTemplateVersions[0].LaunchTemplateData.[InstanceType,IamInstanceProfile.Name,join(`,`,SecurityGroupIds),Monitoring.Enabled]' \
+        --output text 2>/dev/null || echo "")
+    if [ -z "$lt_data" ]; then
+        print_err "$label ASG exists but launch template $lt is missing. Delete the ASG and re-run setup-services."
+        return 1
+    fi
+    read -r cur_type cur_profile cur_sgs cur_mon <<< "$lt_data"
+    if [ "$cur_type" != "$itype" ] || [ "$cur_profile" != "$profile" ] || [ "$cur_sgs" != "$sg" ] || [ "$cur_mon" != "True" ]; then
+        aws ec2 create-launch-template-version --region "$AWS_REGION" \
+            --launch-template-name "$lt" --source-version '$Latest' \
+            --version-description "reconciled by avirrav CLI" \
+            --launch-template-data "{\"InstanceType\":\"$itype\",\"IamInstanceProfile\":{\"Name\":\"$profile\"},\"SecurityGroupIds\":[\"$sg\"],\"Monitoring\":{\"Enabled\":true}}" >/dev/null
+        print_info "Launch template updated: type $cur_type -> $itype, profile $cur_profile -> $profile, SG $cur_sgs -> $sg, 1-minute monitoring on"
+        changed=true
+    else
+        print_ok "$label launch template matches config ($itype)"
+    fi
+
+    desired=$(aws autoscaling describe-auto-scaling-groups --region "$AWS_REGION" \
+        --auto-scaling-group-names "$asg" --query 'AutoScalingGroups[0].DesiredCapacity' --output text)
+    [ "$desired" -lt "$min" ] && desired="$min"
+    [ "$desired" -gt "$max" ] && desired="$max"
+    aws autoscaling update-auto-scaling-group --region "$AWS_REGION" \
+        --auto-scaling-group-name "$asg" \
+        --launch-template "LaunchTemplateName=$lt,Version=\$Latest" \
+        --min-size "$min" --max-size "$max" --desired-capacity "$desired" \
+        --vpc-zone-identifier "$subnets" \
+        --health-check-type ELB --health-check-grace-period 300
+    print_ok "$label ASG synced (min: $min, max: $max, desired: $desired, $subnet_label subnets)"
+
+    cur_tgs=$(aws autoscaling describe-auto-scaling-groups --region "$AWS_REGION" \
+        --auto-scaling-group-names "$asg" --query 'AutoScalingGroups[0].TargetGroupARNs' --output text)
+    if ! echo "$cur_tgs" | grep -q "$tg"; then
+        aws autoscaling attach-load-balancer-target-groups --region "$AWS_REGION" \
+            --auto-scaling-group-name "$asg" --target-group-arns "$tg"
+        print_info "Attached $label ASG to its target group"
+    fi
+
+    if [ "$changed" = true ]; then
+        print_warn "Running $label instances still use the old launch template. Run: rolling-refresh"
+    fi
+}
+
+check_dns() {
+    local ns_check=$(dig NS "$DOMAIN_NAME" @8.8.8.8 +short 2>/dev/null | grep -c "awsdns" || true)
+    [ "$ns_check" -gt 0 ]
+}
+
+# ============================================================================
+# SETUP DNS
+# ============================================================================
+
+do_setup_dns() {
+    print_header "SETUP DNS"
+    load_config
+
+    print_step 1 2 "Checking prerequisites"
+    check_aws || return 1
+
+    print_step 2 2 "Creating Route 53 Hosted Zone"
+    HOSTED_ZONE_ID=$(find_hosted_zone "$DOMAIN_NAME")
+    if [ -z "$HOSTED_ZONE_ID" ]; then
+        echo -e "    Creating Hosted Zone for ${WHITE}$DOMAIN_NAME${NC}..."
+        HOSTED_ZONE_ID=$(aws route53 create-hosted-zone \
+            --name "$DOMAIN_NAME" \
+            --caller-reference "$(date +%s)" \
+            --query 'HostedZone.Id' \
+            --output text | sed 's|/hostedzone/||')
+        print_ok "Hosted Zone created"
+    else
+        print_ok "Hosted Zone exists: $HOSTED_ZONE_ID"
+    fi
+
+    echo ""
+    echo -e "${YELLOW}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${YELLOW}│${NC}           ${BOLD}${WHITE}UPDATE NAMESERVERS${NC}                      ${YELLOW}│${NC}"
+    echo -e "${YELLOW}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    aws route53 get-hosted-zone --id "$HOSTED_ZONE_ID" \
+        --query 'DelegationSet.NameServers' --output text | tr '\t' '\n' | while read ns; do
+        echo -e "    ${GREEN}▸${NC} ${WHITE}$ns${NC}"
+    done
+    echo ""
+
+    echo -e "    Checking DNS propagation..."
+    if check_dns; then
+        print_ok "DNS propagated - ready to deploy!"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}./avirrav --deploy${GRAY} to continue${NC}"
+    else
+        print_warn "DNS not propagated yet"
+        echo ""
+        echo -e "  ${GRAY}Update nameservers at registrar and wait.${NC}"
+        echo -e "  ${GRAY}Run ${WHITE}./avirrav --setup-domain${GRAY} again to check.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# CHECK DOMAIN STATUS
+# ============================================================================
+
+do_check_domain_status() {
+    print_header "CHECK DOMAIN STATUS"
+    load_config
+
+    print_step 1 2 "Checking Hosted Zone"
+    HOSTED_ZONE_ID=$(find_hosted_zone "$DOMAIN_NAME")
+    if [ -z "$HOSTED_ZONE_ID" ]; then
+        print_err "No Hosted Zone found for ${WHITE}$DOMAIN_NAME${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-domain${GRAY} first${NC}"
+        echo ""
+        return 1
+    fi
+    print_ok "Hosted Zone: $HOSTED_ZONE_ID"
+
+    echo ""
+    echo -e "  ${BOLD}Nameservers:${NC}"
+    aws route53 get-hosted-zone --id "$HOSTED_ZONE_ID" \
+        --query 'DelegationSet.NameServers' --output text | tr '\t' '\n' | while read ns; do
+        echo -e "    ${CYAN}▸${NC} $ns"
+    done
+
+    print_step 2 2 "Checking DNS Propagation"
+    echo -e "    Querying ${WHITE}$DOMAIN_NAME${NC} via Google DNS (8.8.8.8)..."
+
+    local ns_result=$(dig NS "$DOMAIN_NAME" @8.8.8.8 +short 2>/dev/null)
+    if [ -n "$ns_result" ]; then
+        echo ""
+        echo -e "  ${BOLD}Response:${NC}"
+        echo "$ns_result" | while read ns; do
+            if echo "$ns" | grep -q "awsdns"; then
+                echo -e "    ${GREEN}✔${NC} $ns"
+            else
+                echo -e "    ${YELLOW}?${NC} $ns"
+            fi
+        done
+    fi
+
+    echo ""
+    if check_dns; then
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}         ${BOLD}${WHITE}DNS PROPAGATED - READY!${NC}                  ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}./avirrav --deploy${GRAY} to continue${NC}"
+    else
+        echo -e "${YELLOW}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${YELLOW}│${NC}         ${BOLD}${WHITE}DNS NOT PROPAGATED YET${NC}                   ${YELLOW}│${NC}"
+        echo -e "${YELLOW}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Make sure nameservers are updated at your registrar.${NC}"
+        echo -e "  ${GRAY}Propagation can take 5-60 minutes (sometimes longer).${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP NETWORK
+# ============================================================================
+
+do_setup_network() {
+    print_header "SETUP NETWORK"
+    load_config
+
+    # Idempotent: every resource is looked up by its Name tag first and only
+    # created when missing, so this works against an existing VPC (and can be
+    # re-run safely after a partial failure).
+
+    NEW_PUBLIC_SUBNETS=()
+
+    print_step 1 10 "Checking prerequisites"
+    check_aws || return 1
+
+    echo -e "    Fetching availability zones..."
+    AZS=($(get_azs))
+    AZ1="${AZS[0]}"
+    AZ2="${AZS[1]}"
+    print_ok "Using AZs: $AZ1, $AZ2"
+
+    print_step 2 10 "VPC"
+    VPC_ID=$(find_vpc "$VPC_NAME")
+    if [ -n "$VPC_ID" ]; then
+        print_ok "Using existing VPC: $VPC_ID ($VPC_NAME)"
+    else
+        echo -e "    CIDR: ${WHITE}$VPC_CIDR${NC}"
+        VPC_ID=$(aws ec2 create-vpc --region "$AWS_REGION" \
+            --cidr-block "$VPC_CIDR" \
+            --tag-specifications "ResourceType=vpc,Tags=[{Key=Name,Value=${VPC_NAME}}]" \
+            --query 'Vpc.VpcId' \
+            --output text)
+        print_ok "VPC created: $VPC_ID"
+    fi
+    aws ec2 modify-vpc-attribute --region "$AWS_REGION" --vpc-id "$VPC_ID" --enable-dns-support '{"Value":true}' >/dev/null
+    aws ec2 modify-vpc-attribute --region "$AWS_REGION" --vpc-id "$VPC_ID" --enable-dns-hostnames '{"Value":true}' >/dev/null
+    print_ok "DNS support + hostnames enabled"
+
+    # Make sure a looked-up subnet really belongs to this VPC
+    subnet_in_vpc() {
+        local sid="$1"
+        [ -z "$sid" ] && return 1
+        local svpc=$(aws ec2 describe-subnets --region "$AWS_REGION" --subnet-ids "$sid" --query 'Subnets[0].VpcId' --output text 2>/dev/null)
+        [ "$svpc" = "$VPC_ID" ]
+    }
+
+    print_step 3 10 "Internet Gateway"
+    IGW_ID=$(find_igw "$IGW_NAME")
+    if [ -n "$IGW_ID" ]; then
+        print_ok "Using existing IGW: $IGW_ID ($IGW_NAME)"
+    else
+        IGW_ID=$(aws ec2 create-internet-gateway --region "$AWS_REGION" \
+            --tag-specifications "ResourceType=internet-gateway,Tags=[{Key=Name,Value=${IGW_NAME}}]" \
+            --query 'InternetGateway.InternetGatewayId' \
+            --output text)
+        print_ok "IGW created: $IGW_ID"
+    fi
+    IGW_VPC=$(aws ec2 describe-internet-gateways --region "$AWS_REGION" --internet-gateway-ids "$IGW_ID" \
+        --query 'InternetGateways[0].Attachments[0].VpcId' --output text 2>/dev/null)
+    if [ "$IGW_VPC" = "$VPC_ID" ]; then
+        print_ok "IGW attached to VPC"
+    elif [ -z "$IGW_VPC" ] || [ "$IGW_VPC" = "None" ]; then
+        aws ec2 attach-internet-gateway --region "$AWS_REGION" --vpc-id "$VPC_ID" --internet-gateway-id "$IGW_ID" >/dev/null
+        print_ok "IGW attached to VPC"
+    else
+        print_err "IGW $IGW_ID is attached to a different VPC ($IGW_VPC)"
+        return 1
+    fi
+
+    print_step 4 10 "Public Subnets"
+    PUBLIC_SUBNET_1=$(find_subnet "$PUBLIC_SUBNET_1_NAME")
+    if subnet_in_vpc "$PUBLIC_SUBNET_1"; then
+        print_ok "Using existing Public Subnet 1: $PUBLIC_SUBNET_1 ($PUBLIC_SUBNET_1_NAME)"
+    else
+        echo -e "    Public Subnet 1: ${WHITE}$PUBLIC_SUBNET_1_CIDR${NC} in $AZ1"
+        PUBLIC_SUBNET_1=$(aws ec2 create-subnet --region "$AWS_REGION" \
+            --vpc-id "$VPC_ID" \
+            --cidr-block "$PUBLIC_SUBNET_1_CIDR" \
+            --availability-zone "$AZ1" \
+            --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=${PUBLIC_SUBNET_1_NAME}}]" \
+            --query 'Subnet.SubnetId' \
+            --output text)
+        aws ec2 modify-subnet-attribute --region "$AWS_REGION" --subnet-id "$PUBLIC_SUBNET_1" --map-public-ip-on-launch '{"Value":true}' >/dev/null
+        print_ok "Public Subnet 1 created: $PUBLIC_SUBNET_1"
+        NEW_PUBLIC_SUBNETS+=("$PUBLIC_SUBNET_1")
+    fi
+
+    PUBLIC_SUBNET_2=$(find_subnet "$PUBLIC_SUBNET_2_NAME")
+    if subnet_in_vpc "$PUBLIC_SUBNET_2"; then
+        print_ok "Using existing Public Subnet 2: $PUBLIC_SUBNET_2 ($PUBLIC_SUBNET_2_NAME)"
+    else
+        echo -e "    Public Subnet 2: ${WHITE}$PUBLIC_SUBNET_2_CIDR${NC} in $AZ2"
+        PUBLIC_SUBNET_2=$(aws ec2 create-subnet --region "$AWS_REGION" \
+            --vpc-id "$VPC_ID" \
+            --cidr-block "$PUBLIC_SUBNET_2_CIDR" \
+            --availability-zone "$AZ2" \
+            --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=${PUBLIC_SUBNET_2_NAME}}]" \
+            --query 'Subnet.SubnetId' \
+            --output text)
+        aws ec2 modify-subnet-attribute --region "$AWS_REGION" --subnet-id "$PUBLIC_SUBNET_2" --map-public-ip-on-launch '{"Value":true}' >/dev/null
+        print_ok "Public Subnet 2 created: $PUBLIC_SUBNET_2"
+        NEW_PUBLIC_SUBNETS+=("$PUBLIC_SUBNET_2")
+    fi
+
+    print_step 5 10 "Private Subnets"
+    PRIVATE_SUBNET_1=$(find_subnet "$PRIVATE_SUBNET_1_NAME")
+    if subnet_in_vpc "$PRIVATE_SUBNET_1"; then
+        print_ok "Using existing Private Subnet 1: $PRIVATE_SUBNET_1"
+    else
+        echo -e "    Private Subnet 1: ${WHITE}$PRIVATE_SUBNET_1_CIDR${NC} in $AZ1"
+        PRIVATE_SUBNET_1=$(aws ec2 create-subnet --region "$AWS_REGION" \
+            --vpc-id "$VPC_ID" \
+            --cidr-block "$PRIVATE_SUBNET_1_CIDR" \
+            --availability-zone "$AZ1" \
+            --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=${PRIVATE_SUBNET_1_NAME}}]" \
+            --query 'Subnet.SubnetId' \
+            --output text)
+        print_ok "Private Subnet 1 created: $PRIVATE_SUBNET_1"
+    fi
+
+    PRIVATE_SUBNET_2=$(find_subnet "$PRIVATE_SUBNET_2_NAME")
+    if subnet_in_vpc "$PRIVATE_SUBNET_2"; then
+        print_ok "Using existing Private Subnet 2: $PRIVATE_SUBNET_2"
+    else
+        echo -e "    Private Subnet 2: ${WHITE}$PRIVATE_SUBNET_2_CIDR${NC} in $AZ2"
+        PRIVATE_SUBNET_2=$(aws ec2 create-subnet --region "$AWS_REGION" \
+            --vpc-id "$VPC_ID" \
+            --cidr-block "$PRIVATE_SUBNET_2_CIDR" \
+            --availability-zone "$AZ2" \
+            --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=${PRIVATE_SUBNET_2_NAME}}]" \
+            --query 'Subnet.SubnetId' \
+            --output text)
+        print_ok "Private Subnet 2 created: $PRIVATE_SUBNET_2"
+    fi
+
+    print_step 6 10 "Elastic IP for NAT"
+    EIP_ALLOC=$(find_eip "$NAT_EIP_NAME")
+    if [ -n "$EIP_ALLOC" ]; then
+        print_ok "Using existing Elastic IP: $EIP_ALLOC"
+    else
+        EIP_ALLOC=$(aws ec2 allocate-address --region "$AWS_REGION" \
+            --domain vpc \
+            --tag-specifications "ResourceType=elastic-ip,Tags=[{Key=Name,Value=${NAT_EIP_NAME}}]" \
+            --query 'AllocationId' \
+            --output text)
+        print_ok "Elastic IP allocated: $EIP_ALLOC"
+    fi
+
+    print_step 7 10 "NAT Gateway"
+    NAT_GW_ID=$(find_nat "$NAT_NAME")
+    if [ -n "$NAT_GW_ID" ]; then
+        print_ok "Using existing NAT Gateway: $NAT_GW_ID"
+    else
+        echo -e "    ${GRAY}This takes 1-2 minutes...${NC}"
+        NAT_GW_ID=$(aws ec2 create-nat-gateway --region "$AWS_REGION" \
+            --subnet-id "$PUBLIC_SUBNET_1" \
+            --allocation-id "$EIP_ALLOC" \
+            --tag-specifications "ResourceType=natgateway,Tags=[{Key=Name,Value=${NAT_NAME}}]" \
+            --query 'NatGateway.NatGatewayId' \
+            --output text)
+        print_ok "NAT Gateway created: $NAT_GW_ID"
+    fi
+    echo -e "    Waiting for NAT Gateway to be available..."
+    aws ec2 wait nat-gateway-available --region "$AWS_REGION" --nat-gateway-ids "$NAT_GW_ID"
+    print_ok "NAT Gateway available"
+
+    print_step 8 10 "Public Route Table"
+    PUBLIC_RT=$(find_rt "$PUBLIC_RT_NAME")
+    if [ -n "$PUBLIC_RT" ]; then
+        print_ok "Using existing Public RT: $PUBLIC_RT ($PUBLIC_RT_NAME)"
+    else
+        PUBLIC_RT=$(aws ec2 create-route-table --region "$AWS_REGION" \
+            --vpc-id "$VPC_ID" \
+            --tag-specifications "ResourceType=route-table,Tags=[{Key=Name,Value=${PUBLIC_RT_NAME}}]" \
+            --query 'RouteTable.RouteTableId' \
+            --output text)
+        print_ok "Public RT created: $PUBLIC_RT"
+    fi
+    HAS_IGW_ROUTE=$(aws ec2 describe-route-tables --region "$AWS_REGION" --route-table-ids "$PUBLIC_RT" \
+        --query "RouteTables[0].Routes[?DestinationCidrBlock=='0.0.0.0/0'].GatewayId" --output text)
+    if [ "$HAS_IGW_ROUTE" = "$IGW_ID" ]; then
+        print_ok "Public RT already routes 0.0.0.0/0 → IGW"
+    elif [ -z "$HAS_IGW_ROUTE" ]; then
+        aws ec2 create-route --region "$AWS_REGION" --route-table-id "$PUBLIC_RT" --destination-cidr-block "0.0.0.0/0" --gateway-id "$IGW_ID" >/dev/null
+        print_ok "Public RT: 0.0.0.0/0 → IGW added"
+    else
+        print_err "Public RT 0.0.0.0/0 points at $HAS_IGW_ROUTE, not $IGW_ID"
+        return 1
+    fi
+
+    print_step 9 10 "Associating Public Subnets"
+    # Only newly created public subnets are associated; existing ones keep their
+    # current (working) routing so live servers are not disturbed.
+    if [ ${#NEW_PUBLIC_SUBNETS[@]} -eq 0 ]; then
+        print_ok "Existing public subnets keep their current routing"
+    else
+        for sid in "${NEW_PUBLIC_SUBNETS[@]}"; do
+            aws ec2 associate-route-table --region "$AWS_REGION" --route-table-id "$PUBLIC_RT" --subnet-id "$sid" >/dev/null
+            print_ok "Associated $sid with public RT"
+        done
+    fi
+
+    print_step 10 10 "Private Route Table"
+    PRIVATE_RT=$(find_rt "$PRIVATE_RT_NAME")
+    if [ -n "$PRIVATE_RT" ]; then
+        print_ok "Using existing Private RT: $PRIVATE_RT"
+    else
+        PRIVATE_RT=$(aws ec2 create-route-table --region "$AWS_REGION" \
+            --vpc-id "$VPC_ID" \
+            --tag-specifications "ResourceType=route-table,Tags=[{Key=Name,Value=${PRIVATE_RT_NAME}}]" \
+            --query 'RouteTable.RouteTableId' \
+            --output text)
+        print_ok "Private RT created: $PRIVATE_RT"
+    fi
+    HAS_NAT_ROUTE=$(aws ec2 describe-route-tables --region "$AWS_REGION" --route-table-ids "$PRIVATE_RT" \
+        --query "RouteTables[0].Routes[?DestinationCidrBlock=='0.0.0.0/0'].NatGatewayId" --output text)
+    if [ "$HAS_NAT_ROUTE" != "$NAT_GW_ID" ]; then
+        aws ec2 create-route --region "$AWS_REGION" --route-table-id "$PRIVATE_RT" --destination-cidr-block "0.0.0.0/0" --nat-gateway-id "$NAT_GW_ID" >/dev/null
+    fi
+    for sid in "$PRIVATE_SUBNET_1" "$PRIVATE_SUBNET_2"; do
+        CUR_RT=$(aws ec2 describe-route-tables --region "$AWS_REGION" \
+            --filters "Name=association.subnet-id,Values=$sid" \
+            --query 'RouteTables[0].RouteTableId' --output text)
+        if [ "$CUR_RT" != "$PRIVATE_RT" ]; then
+            aws ec2 associate-route-table --region "$AWS_REGION" --route-table-id "$PRIVATE_RT" --subnet-id "$sid" >/dev/null
+        fi
+    done
+    print_ok "Private RT: $PRIVATE_RT (0.0.0.0/0 → NAT), both private subnets associated"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}         ${BOLD}${WHITE}NETWORK SETUP COMPLETE${NC}                    ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BULLET} VPC:     ${CYAN}$VPC_ID${NC}"
+    echo -e "  ${BULLET} Subnets: ${CYAN}2 public, 2 private${NC}"
+    echo -e "  ${BULLET} NAT:     ${CYAN}$NAT_GW_ID${NC}"
+    echo ""
+    echo -e "  ${GRAY}Next: ${WHITE}setup-security-groups${NC}"
+    echo ""
+}
+
+# ============================================================================
+# CHECK NETWORK STATUS
+# ============================================================================
+
+do_check_network_status() {
+    print_header "CHECK NETWORK STATUS"
+    load_config
+
+    local passed=0
+    local failed=0
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running Network Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: VPC exists
+    echo -ne "  ${GRAY}[1/10]${NC} VPC exists........................ "
+    VPC_ID=$(find_vpc "$VPC_NAME")
+    if [ -n "$VPC_ID" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($VPC_ID)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+        echo ""
+        echo -e "  ${RED}Network not configured. Run ${WHITE}setup-network${RED} first.${NC}"
+        echo ""
+        return 1
+    fi
+
+    # Test 2: DNS hostnames enabled
+    echo -ne "  ${GRAY}[2/10]${NC} DNS hostnames enabled............ "
+    DNS_ENABLED=$(aws ec2 describe-vpc-attribute --region "$AWS_REGION" --vpc-id "$VPC_ID" --attribute enableDnsHostnames --query 'EnableDnsHostnames.Value' --output text 2>/dev/null)
+    if [ "$DNS_ENABLED" = "True" ] || [ "$DNS_ENABLED" = "true" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Internet Gateway attached
+    echo -ne "  ${GRAY}[3/10]${NC} Internet Gateway attached........ "
+    IGW_ID=$(find_igw "$IGW_NAME")
+    if [ -n "$IGW_ID" ]; then
+        IGW_ATTACHED=$(aws ec2 describe-internet-gateways --region "$AWS_REGION" --internet-gateway-ids "$IGW_ID" --query 'InternetGateways[0].Attachments[?VpcId==`'$VPC_ID'`].State' --output text 2>/dev/null)
+        if [ "$IGW_ATTACHED" = "available" ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}($IGW_ID)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(not attached)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(not found)${NC}"
+        ((failed++))
+    fi
+
+    # Test 4: Public Subnets exist
+    echo -ne "  ${GRAY}[4/10]${NC} Public subnets (2)............... "
+    PUB_SUB_1=$(find_subnet "$PUBLIC_SUBNET_1_NAME")
+    PUB_SUB_2=$(find_subnet "$PUBLIC_SUBNET_2_NAME")
+    if [ -n "$PUB_SUB_1" ] && [ -n "$PUB_SUB_2" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 5: Public subnets have auto-assign IP
+    echo -ne "  ${GRAY}[5/10]${NC} Public auto-assign IP............ "
+    if [ -n "$PUB_SUB_1" ]; then
+        AUTO_IP=$(aws ec2 describe-subnets --region "$AWS_REGION" --subnet-ids "$PUB_SUB_1" --query 'Subnets[0].MapPublicIpOnLaunch' --output text 2>/dev/null)
+        if [ "$AUTO_IP" = "True" ] || [ "$AUTO_IP" = "true" ]; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${YELLOW}WARN${NC} ${GRAY}(disabled)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 6: Private Subnets exist
+    echo -ne "  ${GRAY}[6/10]${NC} Private subnets (2).............. "
+    PRIV_SUB_1=$(find_subnet "$PRIVATE_SUBNET_1_NAME")
+    PRIV_SUB_2=$(find_subnet "$PRIVATE_SUBNET_2_NAME")
+    if [ -n "$PRIV_SUB_1" ] && [ -n "$PRIV_SUB_2" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 7: Elastic IP allocated
+    echo -ne "  ${GRAY}[7/10]${NC} Elastic IP allocated............. "
+    EIP_ALLOC=$(find_eip "$NAT_EIP_NAME")
+    if [ -n "$EIP_ALLOC" ]; then
+        EIP_ADDR=$(aws ec2 describe-addresses --region "$AWS_REGION" --allocation-ids "$EIP_ALLOC" --query 'Addresses[0].PublicIp' --output text 2>/dev/null)
+        echo -e "${GREEN}PASS${NC} ${GRAY}($EIP_ADDR)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 8: NAT Gateway available
+    echo -ne "  ${GRAY}[8/10]${NC} NAT Gateway available............ "
+    NAT_GW_ID=$(find_nat "$NAT_NAME")
+    if [ -n "$NAT_GW_ID" ]; then
+        NAT_STATE=$(aws ec2 describe-nat-gateways --region "$AWS_REGION" --nat-gateway-ids "$NAT_GW_ID" --query 'NatGateways[0].State' --output text 2>/dev/null)
+        if [ "$NAT_STATE" = "available" ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}($NAT_GW_ID)${NC}"
+            ((passed++))
+        else
+            echo -e "${YELLOW}WARN${NC} ${GRAY}(state: $NAT_STATE)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 9: Public route table has IGW route
+    echo -ne "  ${GRAY}[9/10]${NC} Public RT → IGW route............ "
+    PUBLIC_RT=$(find_rt "$PUBLIC_RT_NAME")
+    if [ -n "$PUBLIC_RT" ] && [ -n "$IGW_ID" ]; then
+        IGW_ROUTE=$(aws ec2 describe-route-tables --region "$AWS_REGION" --route-table-ids "$PUBLIC_RT" --query "RouteTables[0].Routes[?GatewayId=='$IGW_ID' && DestinationCidrBlock=='0.0.0.0/0'].GatewayId" --output text 2>/dev/null)
+        if [ -n "$IGW_ROUTE" ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}(0.0.0.0/0 → IGW)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(no route)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 10: Private route table has NAT route
+    echo -ne "  ${GRAY}[10/10]${NC} Private RT → NAT route........... "
+    PRIVATE_RT=$(find_rt "$PRIVATE_RT_NAME")
+    if [ -n "$PRIVATE_RT" ] && [ -n "$NAT_GW_ID" ]; then
+        NAT_ROUTE=$(aws ec2 describe-route-tables --region "$AWS_REGION" --route-table-ids "$PRIVATE_RT" --query "RouteTables[0].Routes[?NatGatewayId=='$NAT_GW_ID' && DestinationCidrBlock=='0.0.0.0/0'].NatGatewayId" --output text 2>/dev/null)
+        if [ -n "$NAT_ROUTE" ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}(0.0.0.0/0 → NAT)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(no route)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/10)${NC}                      ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Network is healthy. Next: ${WHITE}setup-security-groups${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/10${NC}                           ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Fix issues or run ${WHITE}setup-network${GRAY} to recreate.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP SECURITY GROUPS
+# ============================================================================
+
+do_setup_security_groups() {
+    print_header "SETUP SECURITY GROUPS"
+    load_config
+
+    print_step 1 6 "Checking prerequisites"
+    check_aws || return 1
+
+    VPC_ID=$(find_vpc "$VPC_NAME")
+    if [ -z "$VPC_ID" ]; then
+        print_err "VPC not found. Run ${WHITE}setup-network${NC} first"
+        return 1
+    fi
+    print_ok "VPC: $VPC_ID"
+
+    # Report helper: created / verified / fixed
+    report_sg() {
+        local label="$1" id="$2" what="$3"
+        if [ "$ENSURED_SG_CREATED" = true ]; then
+            print_ok "$label SG created: $id ($what)"
+        elif [ "$SG_RULES_ADDED" -gt 0 ]; then
+            print_ok "$label SG exists: $id — added $SG_RULES_ADDED missing rule(s)"
+        else
+            print_ok "$label SG exists: $id — all rules present"
+        fi
+    }
+
+    # Groups are created first so rules that reference each other can be added.
+    print_step 2 6 "ALB Security Group"
+    ensure_sg "$ALB_SG_NAME" "ALB security group"; ALB_SG="$ENSURED_SG_ID"; ALB_NEW=$ENSURED_SG_CREATED
+    SG_RULES_ADDED=0
+    ensure_sg_ingress "$ALB_SG" tcp 443 0.0.0.0/0
+    ensure_sg_ingress "$ALB_SG" tcp 80 0.0.0.0/0
+    ENSURED_SG_CREATED=$ALB_NEW; report_sg "ALB" "$ALB_SG" "HTTP/HTTPS from anywhere"
+
+    print_step 3 6 "SFU Security Group"
+    ensure_sg "$SFU_SG_NAME" "SFU security group"; SFU_SG="$ENSURED_SG_ID"; SFU_NEW=$ENSURED_SG_CREATED
+    SG_RULES_ADDED=0
+    ensure_sg_ingress "$SFU_SG" tcp 7880 "$ALB_SG"
+    ensure_sg_ingress "$SFU_SG" tcp 7881 0.0.0.0/0
+    ensure_sg_ingress "$SFU_SG" udp 50000-60000 0.0.0.0/0
+    ensure_sg_ingress "$SFU_SG" udp 3478 0.0.0.0/0
+    ensure_sg_ingress "$SFU_SG" tcp 3478 0.0.0.0/0
+    ensure_sg_ingress "$SFU_SG" udp 7882 "$SFU_SG"
+    ENSURED_SG_CREATED=$SFU_NEW; report_sg "SFU" "$SFU_SG" "WebRTC, TURN, media ports"
+
+    print_step 4 6 "Ingress Security Group"
+    ensure_sg "$INGRESS_SG_NAME" "Ingress security group"; INGRESS_SG="$ENSURED_SG_ID"; INGRESS_NEW=$ENSURED_SG_CREATED
+    SG_RULES_ADDED=0
+    ensure_sg_ingress "$INGRESS_SG" tcp 1935 0.0.0.0/0
+    ensure_sg_ingress "$INGRESS_SG" tcp 8080 "$ALB_SG"
+    ensure_sg_ingress "$INGRESS_SG" tcp 8081 "$ALB_SG"
+    ENSURED_SG_CREATED=$INGRESS_NEW; report_sg "Ingress" "$INGRESS_SG" "RTMP, WHIP from ALB"
+
+    print_step 5 6 "Egress Security Group"
+    ensure_sg "$EGRESS_SG_NAME" "Egress security group"; EGRESS_SG="$ENSURED_SG_ID"; EGRESS_NEW=$ENSURED_SG_CREATED
+    SG_RULES_ADDED=0
+    ensure_sg_ingress "$EGRESS_SG" tcp 8081 "$ALB_SG"
+    ENSURED_SG_CREATED=$EGRESS_NEW; report_sg "Egress" "$EGRESS_SG" "health from ALB"
+
+    print_step 6 6 "Redis Security Group"
+    ensure_sg "$REDIS_SG_NAME" "Redis security group"; REDIS_SG="$ENSURED_SG_ID"; REDIS_NEW=$ENSURED_SG_CREATED
+    SG_RULES_ADDED=0
+    ensure_sg_ingress "$REDIS_SG" tcp 6379 "$SFU_SG"
+    ensure_sg_ingress "$REDIS_SG" tcp 6379 "$INGRESS_SG"
+    ensure_sg_ingress "$REDIS_SG" tcp 6379 "$EGRESS_SG"
+    ENSURED_SG_CREATED=$REDIS_NEW; report_sg "Redis" "$REDIS_SG" "6379 from services"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}SECURITY GROUPS COMPLETE${NC}                     ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BULLET} ALB:     ${CYAN}$ALB_SG${NC}"
+    echo -e "  ${BULLET} SFU:     ${CYAN}$SFU_SG${NC}"
+    echo -e "  ${BULLET} Ingress: ${CYAN}$INGRESS_SG${NC}"
+    echo -e "  ${BULLET} Egress:  ${CYAN}$EGRESS_SG${NC}"
+    echo -e "  ${BULLET} Redis:   ${CYAN}$REDIS_SG${NC}"
+    echo ""
+    echo -e "  ${GRAY}Next: ${WHITE}setup-iam${NC}"
+    echo ""
+}
+
+# ============================================================================
+# CHECK SECURITY GROUPS STATUS
+# ============================================================================
+
+do_check_security_groups_status() {
+    print_header "CHECK SECURITY GROUPS"
+    load_config
+
+    local passed=0
+    local failed=0
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running Security Group Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: ALB SG exists
+    echo -ne "  ${GRAY}[1/5]${NC} ALB Security Group............... "
+    ALB_SG=$(find_sg "$ALB_SG_NAME")
+    if [ -n "$ALB_SG" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($ALB_SG)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 2: SFU SG exists
+    echo -ne "  ${GRAY}[2/5]${NC} SFU Security Group............... "
+    SFU_SG=$(find_sg "$SFU_SG_NAME")
+    if [ -n "$SFU_SG" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($SFU_SG)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Ingress SG exists
+    echo -ne "  ${GRAY}[3/5]${NC} Ingress Security Group........... "
+    INGRESS_SG=$(find_sg "$INGRESS_SG_NAME")
+    if [ -n "$INGRESS_SG" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($INGRESS_SG)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 4: Egress SG exists
+    echo -ne "  ${GRAY}[4/5]${NC} Egress Security Group............ "
+    EGRESS_SG=$(find_sg "$EGRESS_SG_NAME")
+    if [ -n "$EGRESS_SG" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($EGRESS_SG)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 5: Redis SG exists
+    echo -ne "  ${GRAY}[5/5]${NC} Redis Security Group............. "
+    REDIS_SG=$(find_sg "$REDIS_SG_NAME")
+    if [ -n "$REDIS_SG" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($REDIS_SG)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/5)${NC}                       ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Security groups healthy. Next: ${WHITE}setup-iam${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/5${NC}                            ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-security-groups${GRAY} to create missing.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP IAM
+# ============================================================================
+
+do_setup_iam() {
+    print_header "SETUP IAM"
+    load_config
+
+    print_step 1 5 "Checking prerequisites"
+    check_aws || return 1
+
+    # Get AWS account ID for policy ARN
+    AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
+
+    # Create trust policy
+    install -m 600 /dev/null /tmp/ec2-trust-policy.json
+    cat > /tmp/ec2-trust-policy.json << 'EOF'
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Service": "ec2.amazonaws.com" },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}
+EOF
+
+    # Create SSM + ECR policy (for secrets and pulling images)
+    install -m 600 /dev/null /tmp/ssm-param-policy.json
+    cat > /tmp/ssm-param-policy.json << EOFPOLICY
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetParameter",
+        "ssm:GetParameters"
+      ],
+      "Resource": "arn:aws:ssm:${AWS_REGION}:${AWS_ACCOUNT_ID}:parameter/${NAME_PREFIX}/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ecr:GetAuthorizationToken"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage"
+      ],
+      "Resource": "arn:aws:ecr:${AWS_REGION}:${AWS_ACCOUNT_ID}:repository/${NAME_PREFIX}-*"
+    }
+  ]
+}
+EOFPOLICY
+    print_ok "IAM policy documents prepared"
+
+    print_step 2 5 "SFU IAM Role"
+    ensure_ec2_role "$SFU_ROLE_NAME" "$SFU_PROFILE_NAME" "SFU"
+
+    print_step 3 5 "Ingress IAM Role"
+    ensure_ec2_role "$INGRESS_ROLE_NAME" "$INGRESS_PROFILE_NAME" "Ingress"
+
+    print_step 4 5 "Egress IAM Role"
+    ensure_ec2_role "$EGRESS_ROLE_NAME" "$EGRESS_PROFILE_NAME" "Egress"
+
+    print_step 5 5 "Cleaning up temp files"
+    rm -f /tmp/ec2-trust-policy.json /tmp/ssm-param-policy.json
+    print_ok "Temp files removed"
+
+    echo -e "    ${GRAY}Waiting for IAM propagation (10s)...${NC}"
+    sleep 10
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}         ${BOLD}${WHITE}IAM SETUP COMPLETE${NC}                        ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BULLET} SFU Role:     ${CYAN}$SFU_ROLE_NAME${NC}"
+    echo -e "  ${BULLET} Ingress Role: ${CYAN}$INGRESS_ROLE_NAME${NC}"
+    echo -e "  ${BULLET} Egress Role:  ${CYAN}$EGRESS_ROLE_NAME${NC}"
+    echo ""
+    echo -e "  ${GRAY}Next: ${WHITE}setup-redis${NC}"
+    echo ""
+}
+
+# ============================================================================
+# CHECK IAM STATUS
+# ============================================================================
+
+do_check_iam_status() {
+    print_header "CHECK IAM STATUS"
+    load_config
+
+    local passed=0
+    local failed=0
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running IAM Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: SFU Role
+    echo -ne "  ${GRAY}[1/6]${NC} SFU IAM Role..................... "
+    if [ -n "$(find_iam_role "$SFU_ROLE_NAME")" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 2: SFU Instance Profile
+    echo -ne "  ${GRAY}[2/6]${NC} SFU Instance Profile............. "
+    if [ -n "$(find_iam_profile "$SFU_PROFILE_NAME")" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Ingress Role
+    echo -ne "  ${GRAY}[3/6]${NC} Ingress IAM Role................. "
+    if [ -n "$(find_iam_role "$INGRESS_ROLE_NAME")" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 4: Ingress Instance Profile
+    echo -ne "  ${GRAY}[4/6]${NC} Ingress Instance Profile......... "
+    if [ -n "$(find_iam_profile "$INGRESS_PROFILE_NAME")" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 5: Egress Role
+    echo -ne "  ${GRAY}[5/6]${NC} Egress IAM Role.................. "
+    if [ -n "$(find_iam_role "$EGRESS_ROLE_NAME")" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 6: Egress Instance Profile
+    echo -ne "  ${GRAY}[6/6]${NC} Egress Instance Profile.......... "
+    if [ -n "$(find_iam_profile "$EGRESS_PROFILE_NAME")" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/6)${NC}                       ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}IAM is healthy. Next: ${WHITE}setup-redis${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/6${NC}                            ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-iam${GRAY} to create missing.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP REDIS
+# ============================================================================
+
+do_setup_redis() {
+    print_header "SETUP REDIS"
+    load_config
+
+    print_step 1 6 "Checking prerequisites"
+    check_aws || return 1
+
+    print_step 2 6 "Finding dependencies"
+    VPC_ID=$(find_vpc "$VPC_NAME")
+    PRIVATE_SUBNET_1=$(find_subnet "$PRIVATE_SUBNET_1_NAME")
+    PRIVATE_SUBNET_2=$(find_subnet "$PRIVATE_SUBNET_2_NAME")
+    REDIS_SG=$(aws ec2 describe-security-groups --region "$AWS_REGION" \
+        --filters "Name=group-name,Values=$REDIS_SG_NAME" "Name=vpc-id,Values=$VPC_ID" \
+        --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null)
+    [ "$REDIS_SG" = "None" ] && REDIS_SG=""
+
+    if [ -z "$PRIVATE_SUBNET_1" ]; then
+        print_error "Private subnet not found. Run setup-network first."
+        return 1
+    fi
+    print_ok "Private subnet: $PRIVATE_SUBNET_1"
+
+    if [ -z "$REDIS_SG" ]; then
+        print_error "Redis security group not found. Run setup-security-groups first."
+        return 1
+    fi
+    print_ok "Redis security group: $REDIS_SG"
+
+    # Existing instance: verify instead of creating a second one
+    EXISTING_REDIS=$(find_instances "$REDIS_INSTANCE_NAME")
+    if [ -n "$EXISTING_REDIS" ]; then
+        print_step 3 6 "Verifying existing Redis"
+        set -- $EXISTING_REDIS
+        if [ $# -gt 1 ]; then
+            print_warn "$# instances named $REDIS_INSTANCE_NAME found ($EXISTING_REDIS); checking the first: $1"
+        fi
+        REDIS_INSTANCE_ID="$1"
+        read -r R_STATE R_SUBNET R_IP R_SGS <<< "$(aws ec2 describe-instances --region "$AWS_REGION" \
+            --instance-ids "$REDIS_INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].[State.Name,SubnetId,PrivateIpAddress,join(`,`,SecurityGroups[].GroupId)]' \
+            --output text)"
+
+        if [ "$R_STATE" = "stopped" ]; then
+            aws ec2 start-instances --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID" >/dev/null
+            aws ec2 wait instance-running --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID"
+            print_ok "Redis was stopped — started it"
+        elif [ "$R_STATE" = "running" ]; then
+            print_ok "Redis instance running: $REDIS_INSTANCE_ID"
+        else
+            print_warn "Redis instance state: $R_STATE"
+        fi
+
+        if [ "$R_SUBNET" = "$PRIVATE_SUBNET_1" ] || [ "$R_SUBNET" = "$PRIVATE_SUBNET_2" ]; then
+            print_ok "In private subnet: $R_SUBNET"
+        else
+            print_warn "Redis is in $R_SUBNET, not a private subnet. Instances can't be moved; terminate it and re-run setup-redis to rebuild."
+        fi
+
+        if [ "$(aws ec2 describe-instances --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID" \
+                --query 'Reservations[0].Instances[0].Monitoring.State' --output text)" = "disabled" ]; then
+            aws ec2 monitor-instances --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID" >/dev/null
+            print_ok "Turned on 1-minute CPU monitoring"
+        fi
+
+        if [[ ",$R_SGS," == *",$REDIS_SG,"* ]]; then
+            print_ok "Redis security group attached"
+        else
+            aws ec2 modify-instance-attribute --region "$AWS_REGION" --instance-id "$REDIS_INSTANCE_ID" \
+                --groups $(echo "$R_SGS" | tr ',' ' ') "$REDIS_SG"
+            print_ok "Attached missing Redis security group $REDIS_SG"
+        fi
+
+        if aws ssm get-parameter --region "$AWS_REGION" --name "/${NAME_PREFIX}/redis/auth" >/dev/null 2>&1; then
+            print_ok "Password present in SSM (/${NAME_PREFIX}/redis/auth)"
+        else
+            print_err "SSM parameter /${NAME_PREFIX}/redis/auth is missing, so services can't connect."
+            print_err "The password only lives on the instance: terminate it and re-run setup-redis."
+            return 1
+        fi
+
+        echo ""
+        echo -e "  ${BULLET} Endpoint: ${CYAN}$R_IP:6379${NC}"
+        echo ""
+        echo -e "  ${GRAY}Next: ${WHITE}setup-ssl${NC}"
+        echo ""
+        return 0
+    fi
+
+    print_step 3 6 "Getting latest AMI"
+    AMI_ID=$(get_al2023_ami)
+    print_ok "AMI: $AMI_ID"
+
+    print_step 4 7 "Generating Redis password"
+    REDIS_AUTH=$(openssl rand -hex 16)
+    # Store password in SSM Parameter Store (SecureString)
+    REDIS_PARAM_NAME="/${NAME_PREFIX}/redis/auth"
+    aws ssm put-parameter \
+        --region "$AWS_REGION" \
+        --name "$REDIS_PARAM_NAME" \
+        --value "$REDIS_AUTH" \
+        --type "SecureString" \
+        --overwrite >/dev/null 2>&1
+    print_ok "Password stored in SSM Parameter Store"
+
+    print_step 5 7 "Creating userdata script"
+    # Create file with restrictive permissions
+    install -m 600 /dev/null /tmp/redis-userdata.sh
+    cat > /tmp/redis-userdata.sh << EOFUSERDATA
+#!/bin/bash
+yum update -y
+yum install -y redis6
+
+cat > /etc/redis6/redis6.conf << 'REDISCONF'
+bind 0.0.0.0
+port 6379
+protected-mode yes
+requirepass ${REDIS_AUTH}
+maxmemory 512mb
+maxmemory-policy allkeys-lru
+appendonly yes
+appendfsync everysec
+tcp-keepalive 300
+timeout 0
+daemonize no
+supervised systemd
+loglevel notice
+logfile /var/log/redis6/redis6.log
+dir /var/lib/redis6
+REDISCONF
+
+systemctl enable redis6
+systemctl start redis6
+EOFUSERDATA
+    REDIS_USERDATA=$(base64 -i /tmp/redis-userdata.sh)
+    # Clean up sensitive file immediately
+    rm -f /tmp/redis-userdata.sh
+    print_ok "Userdata script ready"
+
+    print_step 6 7 "Launching Redis instance"
+    echo -e "    ${GRAY}Instance type: t3.small${NC}"
+    REDIS_INSTANCE_ID=$(aws ec2 run-instances \
+        --region "$AWS_REGION" \
+        --image-id "$AMI_ID" \
+        --instance-type "t3.small" \
+        --subnet-id "$PRIVATE_SUBNET_1" \
+        --security-group-ids "$REDIS_SG" \
+        --user-data "$REDIS_USERDATA" \
+        --metadata-options "HttpTokens=required,HttpPutResponseHopLimit=1" \
+        --monitoring Enabled=true \
+        --block-device-mappings '[{"DeviceName":"/dev/xvda","Ebs":{"VolumeSize":20,"VolumeType":"gp3","Encrypted":true,"DeleteOnTermination":true}}]' \
+        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${REDIS_INSTANCE_NAME}}]" \
+        --query 'Instances[0].InstanceId' \
+        --output text)
+    print_ok "Instance launched: $REDIS_INSTANCE_ID"
+
+    print_step 7 7 "Waiting for instance"
+    echo -e "    ${GRAY}Waiting for instance to start...${NC}"
+    aws ec2 wait instance-running --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID"
+    print_ok "Instance is running"
+
+    REDIS_IP=$(aws ec2 describe-instances \
+        --region "$AWS_REGION" \
+        --instance-ids "$REDIS_INSTANCE_ID" \
+        --query 'Reservations[0].Instances[0].PrivateIpAddress' \
+        --output text)
+
+    echo -e "    ${GRAY}Waiting for status checks (this may take 2-3 min)...${NC}"
+    aws ec2 wait instance-status-ok --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID"
+    print_ok "Status checks passed"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}         ${BOLD}${WHITE}REDIS SETUP COMPLETE${NC}                      ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BULLET} Instance:  ${CYAN}$REDIS_INSTANCE_ID${NC}"
+    echo -e "  ${BULLET} Endpoint:  ${CYAN}$REDIS_IP:6379${NC}"
+    echo -e "  ${BULLET} Password:  ${GRAY}(SSM: $REDIS_PARAM_NAME)${NC}"
+    echo ""
+    echo -e "  ${GRAY}Next: ${WHITE}setup-ssl${NC}"
+    echo ""
+}
+
+# ============================================================================
+# CHECK REDIS STATUS
+# ============================================================================
+
+do_check_redis_status() {
+    print_header "CHECK REDIS STATUS"
+    load_config
+
+    local passed=0
+    local failed=0
+    REDIS_PARAM_NAME="/${NAME_PREFIX}/redis/auth"
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running Redis Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: Redis instance exists
+    echo -ne "  ${GRAY}[1/4]${NC} Redis Instance Exists............ "
+    REDIS_INSTANCE=$(find_instances "$REDIS_INSTANCE_NAME")
+    if [ -n "$REDIS_INSTANCE" ]; then
+        echo -e "${GREEN}PASS${NC} ${GRAY}($REDIS_INSTANCE)${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 2: Redis instance is running
+    echo -ne "  ${GRAY}[2/4]${NC} Redis Instance Running........... "
+    if [ -n "$REDIS_INSTANCE" ]; then
+        REDIS_STATE=$(aws ec2 describe-instances \
+            --region "$AWS_REGION" \
+            --instance-ids $REDIS_INSTANCE \
+            --query 'Reservations[0].Instances[0].State.Name' \
+            --output text 2>/dev/null | head -1)
+        if [ "$REDIS_STATE" = "running" ]; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(state: $REDIS_STATE)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no instance)${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Redis has private IP
+    echo -ne "  ${GRAY}[3/4]${NC} Redis Private IP................. "
+    if [ -n "$REDIS_INSTANCE" ]; then
+        REDIS_IP=$(aws ec2 describe-instances \
+            --region "$AWS_REGION" \
+            --instance-ids $REDIS_INSTANCE \
+            --query 'Reservations[0].Instances[0].PrivateIpAddress' \
+            --output text 2>/dev/null | head -1)
+        if [ -n "$REDIS_IP" ] && [ "$REDIS_IP" != "None" ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}($REDIS_IP:6379)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no instance)${NC}"
+        ((failed++))
+    fi
+
+    # Test 4: Redis password in SSM
+    echo -ne "  ${GRAY}[4/4]${NC} Redis Password (SSM)............. "
+    SSM_CHECK=$(aws ssm get-parameter \
+        --region "$AWS_REGION" \
+        --name "$REDIS_PARAM_NAME" \
+        --query 'Parameter.Name' \
+        --output text 2>/dev/null || echo "")
+    if [ -n "$SSM_CHECK" ] && [ "$SSM_CHECK" != "None" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/4)${NC}                       ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Redis is healthy. Next: ${WHITE}setup-ssl${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/4${NC}                            ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-redis${GRAY} to create instance.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP SSL
+# ============================================================================
+
+do_setup_ssl() {
+    print_header "SETUP SSL CERTIFICATE"
+    load_config
+
+    print_step 1 4 "Checking prerequisites"
+    check_aws || return 1
+
+    # Check if certificate already exists and is issued
+    EXISTING_CERT=$(find_cert "$DOMAIN_NAME")
+    if [ -n "$EXISTING_CERT" ]; then
+        CERT_STATUS=$(aws acm describe-certificate \
+            --region "$AWS_REGION" \
+            --certificate-arn "$EXISTING_CERT" \
+            --query 'Certificate.Status' \
+            --output text 2>/dev/null || echo "")
+        if [ "$CERT_STATUS" = "ISSUED" ]; then
+            print_ok "Certificate already exists and is ISSUED"
+            echo ""
+            echo -e "  ${BULLET} ARN: ${CYAN}$EXISTING_CERT${NC}"
+            echo -e "  ${BULLET} Domains: ${CYAN}$DOMAIN_NAME, *.$DOMAIN_NAME${NC}"
+            echo ""
+            echo -e "  ${GRAY}Next: ${WHITE}setup-alb${NC}"
+            echo ""
+            return 0
+        fi
+        print_ok "Certificate exists but status is: $CERT_STATUS"
+        CERT_ARN="$EXISTING_CERT"
+    fi
+
+    print_step 2 4 "Finding Route53 hosted zone"
+    HOSTED_ZONE_ID=$(find_hosted_zone "$DOMAIN_NAME")
+    if [ -z "$HOSTED_ZONE_ID" ]; then
+        print_error "Route53 hosted zone not found for $DOMAIN_NAME"
+        echo -e "    ${GRAY}Run setup-domain first.${NC}"
+        return 1
+    fi
+    print_ok "Hosted Zone: $HOSTED_ZONE_ID"
+
+    # Request certificate if not exists
+    if [ -z "$CERT_ARN" ]; then
+        print_step 3 4 "Requesting SSL certificate"
+        echo -e "    ${GRAY}Domain: $DOMAIN_NAME${NC}"
+        echo -e "    ${GRAY}SAN: *.$DOMAIN_NAME${NC}"
+        CERT_ARN=$(aws acm request-certificate \
+            --region "$AWS_REGION" \
+            --domain-name "$DOMAIN_NAME" \
+            --subject-alternative-names "*.$DOMAIN_NAME" \
+            --validation-method DNS \
+            --query 'CertificateArn' \
+            --output text)
+        print_ok "Certificate requested: $CERT_ARN"
+        echo -e "    ${GRAY}Waiting for certificate details (5s)...${NC}"
+        sleep 5
+    else
+        print_step 3 4 "Using existing certificate"
+        print_ok "Certificate: $CERT_ARN"
+    fi
+
+    print_step 4 4 "Setting up DNS validation"
+    echo -e "    ${GRAY}Getting validation records...${NC}"
+    VALIDATION_RECORDS=$(aws acm describe-certificate \
+        --region "$AWS_REGION" \
+        --certificate-arn "$CERT_ARN" \
+        --query 'Certificate.DomainValidationOptions[0].ResourceRecord' 2>/dev/null)
+
+    VALIDATION_NAME=$(echo "$VALIDATION_RECORDS" | jq -r '.Name' 2>/dev/null)
+    VALIDATION_VALUE=$(echo "$VALIDATION_RECORDS" | jq -r '.Value' 2>/dev/null)
+
+    if [ -n "$VALIDATION_NAME" ] && [ "$VALIDATION_NAME" != "null" ]; then
+        echo -e "    ${GRAY}Creating DNS validation record...${NC}"
+        install -m 600 /dev/null /tmp/dns-validation.json
+        cat > /tmp/dns-validation.json << EOF
+{
+  "Changes": [
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "$VALIDATION_NAME",
+        "Type": "CNAME",
+        "TTL": 300,
+        "ResourceRecords": [{ "Value": "$VALIDATION_VALUE" }]
+      }
+    }
+  ]
+}
+EOF
+        aws route53 change-resource-record-sets \
+            --hosted-zone-id "$HOSTED_ZONE_ID" \
+            --change-batch file:///tmp/dns-validation.json >/dev/null 2>&1
+        rm -f /tmp/dns-validation.json
+        print_ok "DNS validation record created"
+    else
+        print_ok "Validation record may already exist"
+    fi
+
+    echo -e "    ${GRAY}Waiting for certificate validation...${NC}"
+    echo -e "    ${GRAY}(This may take 2-5 minutes)${NC}"
+    aws acm wait certificate-validated --region "$AWS_REGION" --certificate-arn "$CERT_ARN"
+    print_ok "Certificate validated!"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}       ${BOLD}${WHITE}SSL CERTIFICATE READY${NC}                       ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BULLET} ARN:     ${CYAN}$CERT_ARN${NC}"
+    echo -e "  ${BULLET} Domains: ${CYAN}$DOMAIN_NAME, *.$DOMAIN_NAME${NC}"
+    echo -e "  ${BULLET} Status:  ${GREEN}ISSUED${NC}"
+    echo ""
+    echo -e "  ${GRAY}Next: ${WHITE}setup-alb${NC}"
+    echo ""
+}
+
+# ============================================================================
+# CHECK SSL STATUS
+# ============================================================================
+
+do_check_ssl_status() {
+    print_header "CHECK SSL STATUS"
+    load_config
+
+    local passed=0
+    local failed=0
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running SSL Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: Certificate exists
+    echo -ne "  ${GRAY}[1/3]${NC} Certificate Exists............... "
+    CERT_ARN=$(find_cert "$DOMAIN_NAME")
+    if [ -n "$CERT_ARN" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 2: Certificate is issued
+    echo -ne "  ${GRAY}[2/3]${NC} Certificate Status (ISSUED)...... "
+    if [ -n "$CERT_ARN" ]; then
+        CERT_STATUS=$(aws acm describe-certificate \
+            --region "$AWS_REGION" \
+            --certificate-arn "$CERT_ARN" \
+            --query 'Certificate.Status' \
+            --output text 2>/dev/null || echo "")
+        if [ "$CERT_STATUS" = "ISSUED" ]; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(status: $CERT_STATUS)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no certificate)${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Wildcard SAN included
+    echo -ne "  ${GRAY}[3/3]${NC} Wildcard SAN (*.$DOMAIN_NAME).... "
+    if [ -n "$CERT_ARN" ]; then
+        WILDCARD_SAN=$(aws acm describe-certificate \
+            --region "$AWS_REGION" \
+            --certificate-arn "$CERT_ARN" \
+            --query "Certificate.SubjectAlternativeNames[?contains(@, '*')]" \
+            --output text 2>/dev/null || echo "")
+        if [ -n "$WILDCARD_SAN" ] && [ "$WILDCARD_SAN" != "None" ]; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no certificate)${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/3)${NC}                       ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${BULLET} ARN: ${CYAN}$CERT_ARN${NC}"
+        echo ""
+        echo -e "  ${GRAY}SSL is healthy. Next: ${WHITE}setup-alb${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/3${NC}                            ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-ssl${GRAY} to create certificate.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP ALB
+# ============================================================================
+
+do_setup_alb() {
+    print_header "SETUP LOAD BALANCER"
+    load_config
+
+    print_step 1 8 "Checking prerequisites"
+    check_aws || return 1
+
+    # Find dependencies
+    VPC_ID=$(find_vpc "$VPC_NAME")
+    PUBLIC_SUBNET_1=$(find_subnet "$PUBLIC_SUBNET_1_NAME")
+    PUBLIC_SUBNET_2=$(find_subnet "$PUBLIC_SUBNET_2_NAME")
+    ALB_SG=$(find_sg "$ALB_SG_NAME")
+    CERT_ARN=$(find_cert "$DOMAIN_NAME")
+    HOSTED_ZONE_ID=$(find_hosted_zone "$DOMAIN_NAME")
+
+    if [ -z "$VPC_ID" ]; then
+        print_error "VPC not found. Run setup-network first."
+        return 1
+    fi
+    if [ -z "$PUBLIC_SUBNET_1" ] || [ -z "$PUBLIC_SUBNET_2" ]; then
+        print_error "Public subnets not found. Run setup-network first."
+        return 1
+    fi
+    if [ -z "$ALB_SG" ]; then
+        print_error "ALB security group not found. Run setup-security-groups first."
+        return 1
+    fi
+    if [ -z "$CERT_ARN" ]; then
+        print_error "SSL certificate not found. Run setup-ssl first."
+        return 1
+    fi
+    print_ok "All dependencies found"
+
+    print_step 2 8 "Creating Application Load Balancer"
+    ALB_ARN=$(find_alb "$ALB_NAME")
+    if [ -n "$ALB_ARN" ]; then
+        print_ok "ALB already exists: $ALB_NAME"
+        read -r A_VPC A_SCHEME A_TYPE <<< "$(aws elbv2 describe-load-balancers --region "$AWS_REGION" \
+            --load-balancer-arns "$ALB_ARN" --query 'LoadBalancers[0].[VpcId,Scheme,Type]' --output text)"
+        if [ "$A_VPC" != "$VPC_ID" ] || [ "$A_SCHEME" != "internet-facing" ] || [ "$A_TYPE" != "application" ]; then
+            print_err "ALB $ALB_NAME is [$A_VPC $A_SCHEME $A_TYPE], expected [$VPC_ID internet-facing application]."
+            print_err "These can't be changed in place: delete the ALB and re-run setup-alb."
+            return 1
+        fi
+        print_ok "VPC, scheme and type match config"
+
+        A_SUBNETS=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --load-balancer-arns "$ALB_ARN" \
+            --query 'LoadBalancers[0].AvailabilityZones[].SubnetId' --output text | tr '\t' '\n' | sort | tr '\n' ' ')
+        WANT_SUBNETS=$(printf '%s\n%s\n' "$PUBLIC_SUBNET_1" "$PUBLIC_SUBNET_2" | sort | tr '\n' ' ')
+        if [ "$A_SUBNETS" = "$WANT_SUBNETS" ]; then
+            print_ok "Subnets match public subnets"
+        else
+            aws elbv2 set-subnets --region "$AWS_REGION" --load-balancer-arn "$ALB_ARN" \
+                --subnets "$PUBLIC_SUBNET_1" "$PUBLIC_SUBNET_2" >/dev/null
+            print_ok "Subnets fixed: $A_SUBNETS-> $WANT_SUBNETS"
+        fi
+
+        A_SGS=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --load-balancer-arns "$ALB_ARN" \
+            --query 'LoadBalancers[0].SecurityGroups' --output text)
+        if echo "$A_SGS" | grep -qw "$ALB_SG"; then
+            print_ok "ALB security group attached"
+        else
+            aws elbv2 set-security-groups --region "$AWS_REGION" --load-balancer-arn "$ALB_ARN" \
+                --security-groups $A_SGS "$ALB_SG" >/dev/null
+            print_ok "Attached missing ALB security group $ALB_SG"
+        fi
+    else
+        ALB_ARN=$(aws elbv2 create-load-balancer \
+            --region "$AWS_REGION" \
+            --name "$ALB_NAME" \
+            --subnets "$PUBLIC_SUBNET_1" "$PUBLIC_SUBNET_2" \
+            --security-groups "$ALB_SG" \
+            --scheme internet-facing \
+            --type application \
+            --query 'LoadBalancers[0].LoadBalancerArn' \
+            --output text)
+        print_ok "ALB created: $ALB_NAME"
+    fi
+
+    ALB_DNS=$(aws elbv2 describe-load-balancers \
+        --region "$AWS_REGION" \
+        --load-balancer-arns "$ALB_ARN" \
+        --query 'LoadBalancers[0].DNSName' \
+        --output text)
+    ALB_ZONE_ID=$(aws elbv2 describe-load-balancers \
+        --region "$AWS_REGION" \
+        --load-balancer-arns "$ALB_ARN" \
+        --query 'LoadBalancers[0].CanonicalHostedZoneId' \
+        --output text)
+    echo -e "    ${GRAY}DNS: $ALB_DNS${NC}"
+
+    print_step 3 8 "SFU Target Group (port 7880)"
+    ensure_tg "$SFU_TG_NAME" 7880 "/" traffic-port
+    SFU_TG_ARN="$ENSURED_TG_ARN"
+    # Stickiness for WebSocket (idempotent)
+    aws elbv2 modify-target-group-attributes \
+        --region "$AWS_REGION" \
+        --target-group-arn "$SFU_TG_ARN" \
+        --attributes Key=stickiness.enabled,Value=true Key=stickiness.type,Value=lb_cookie Key=stickiness.lb_cookie.duration_seconds,Value=86400 >/dev/null
+    print_ok "SFU stickiness ensured (lb_cookie, 24h)"
+
+    print_step 4 8 "Ingress Target Group (port 8080)"
+    ensure_tg "$INGRESS_TG_NAME" 8080 "/health" 8081
+    INGRESS_TG_ARN="$ENSURED_TG_ARN"
+
+    print_step 5 8 "Egress Target Group (port 8081)"
+    ensure_tg "$EGRESS_TG_NAME" 8081 "/health" traffic-port
+    EGRESS_TG_ARN="$ENSURED_TG_ARN"
+
+    print_step 6 8 "HTTPS Listener (443)"
+    HTTPS_LISTENER=$(aws elbv2 describe-listeners \
+        --region "$AWS_REGION" \
+        --load-balancer-arn "$ALB_ARN" \
+        --query "Listeners[?Port==\`443\`].ListenerArn" \
+        --output text 2>/dev/null)
+    if [ -n "$HTTPS_LISTENER" ] && [ "$HTTPS_LISTENER" != "None" ]; then
+        aws elbv2 modify-listener --region "$AWS_REGION" --listener-arn "$HTTPS_LISTENER" \
+            --protocol HTTPS --port 443 \
+            --ssl-policy ELBSecurityPolicy-TLS13-1-2-2021-06 \
+            --certificates CertificateArn="$CERT_ARN" \
+            --default-actions Type=forward,TargetGroupArn="$SFU_TG_ARN" >/dev/null
+        print_ok "HTTPS Listener verified (cert, TLS policy, default -> SFU)"
+    else
+        HTTPS_LISTENER=$(aws elbv2 create-listener \
+            --region "$AWS_REGION" \
+            --load-balancer-arn "$ALB_ARN" \
+            --protocol HTTPS \
+            --port 443 \
+            --ssl-policy ELBSecurityPolicy-TLS13-1-2-2021-06 \
+            --certificates CertificateArn="$CERT_ARN" \
+            --default-actions Type=forward,TargetGroupArn="$SFU_TG_ARN" \
+            --query 'Listeners[0].ListenerArn' \
+            --output text)
+        print_ok "HTTPS Listener created (default -> SFU)"
+    fi
+
+    # HTTP Listener (redirect)
+    HTTP_LISTENER=$(aws elbv2 describe-listeners \
+        --region "$AWS_REGION" \
+        --load-balancer-arn "$ALB_ARN" \
+        --query "Listeners[?Port==\`80\`].ListenerArn" \
+        --output text 2>/dev/null)
+    if [ -z "$HTTP_LISTENER" ] || [ "$HTTP_LISTENER" = "None" ]; then
+        aws elbv2 create-listener \
+            --region "$AWS_REGION" \
+            --load-balancer-arn "$ALB_ARN" \
+            --protocol HTTP \
+            --port 80 \
+            --default-actions Type=redirect,RedirectConfig='{Protocol=HTTPS,Port=443,StatusCode=HTTP_301}' >/dev/null
+        print_ok "HTTP Listener created (redirect to HTTPS)"
+    else
+        aws elbv2 modify-listener --region "$AWS_REGION" --listener-arn "$HTTP_LISTENER" \
+            --protocol HTTP --port 80 \
+            --default-actions Type=redirect,RedirectConfig='{Protocol=HTTPS,Port=443,StatusCode=HTTP_301}' >/dev/null
+        print_ok "HTTP Listener verified (redirect to HTTPS)"
+    fi
+
+    print_step 7 8 "Listener Rules"
+    ensure_host_rule "$HTTPS_LISTENER" 100 "$WHIP_DOMAIN" "$INGRESS_TG_ARN" "Ingress"
+    ensure_host_rule "$HTTPS_LISTENER" 110 "$EGRESS_DOMAIN" "$EGRESS_TG_ARN" "Egress"
+
+    print_step 8 8 "Creating DNS Records"
+    # Only RTC subdomains point at this ALB; the root domain is left for the website.
+    install -m 600 /dev/null /tmp/dns-records.json
+    cat > /tmp/dns-records.json << EOF
+{
+  "Changes": [
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$SFU_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}},
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$WHIP_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}},
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$TURN_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}},
+    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$EGRESS_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}}
+  ]
+}
+EOF
+    aws route53 change-resource-record-sets \
+        --hosted-zone-id "$HOSTED_ZONE_ID" \
+        --change-batch file:///tmp/dns-records.json >/dev/null
+    rm -f /tmp/dns-records.json
+    print_ok "DNS A records created"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}       ${BOLD}${WHITE}LOAD BALANCER READY${NC}                        ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BULLET} ALB DNS:  ${CYAN}$ALB_DNS${NC}"
+    echo ""
+    echo -e "  ${BOLD}Subdomains:${NC}"
+    echo -e "  ${BULLET} https://${CYAN}$SFU_DOMAIN${NC} -> SFU"
+    echo -e "  ${BULLET} https://${CYAN}$WHIP_DOMAIN${NC} -> Ingress"
+    echo -e "  ${BULLET} https://${CYAN}$EGRESS_DOMAIN${NC} -> Egress"
+    echo -e "  ${BULLET} ${CYAN}$TURN_DOMAIN${NC}"
+    echo ""
+    echo -e "  ${GRAY}Next: ${WHITE}setup-services${NC}"
+    echo ""
+}
+
+# ============================================================================
+# CHECK ALB STATUS
+# ============================================================================
+
+do_check_alb_status() {
+    print_header "CHECK ALB STATUS"
+    load_config
+
+    local passed=0
+    local failed=0
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running ALB Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: ALB exists
+    echo -ne "  ${GRAY}[1/8]${NC} ALB Exists....................... "
+    ALB_ARN=$(find_alb "$ALB_NAME")
+    if [ -n "$ALB_ARN" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 2: SFU Target Group
+    echo -ne "  ${GRAY}[2/8]${NC} SFU Target Group................. "
+    SFU_TG=$(find_tg "$SFU_TG_NAME")
+    if [ -n "$SFU_TG" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Ingress Target Group
+    echo -ne "  ${GRAY}[3/8]${NC} Ingress Target Group............. "
+    INGRESS_TG=$(find_tg "$INGRESS_TG_NAME")
+    if [ -n "$INGRESS_TG" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 4: Egress Target Group
+    echo -ne "  ${GRAY}[4/8]${NC} Egress Target Group.............. "
+    EGRESS_TG=$(find_tg "$EGRESS_TG_NAME")
+    if [ -n "$EGRESS_TG" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 5: HTTPS Listener
+    echo -ne "  ${GRAY}[5/8]${NC} HTTPS Listener (443)............. "
+    if [ -n "$ALB_ARN" ]; then
+        HTTPS_LISTENER=$(aws elbv2 describe-listeners \
+            --region "$AWS_REGION" \
+            --load-balancer-arn "$ALB_ARN" \
+            --query "Listeners[?Port==\`443\`].ListenerArn" \
+            --output text 2>/dev/null || echo "")
+        if [ -n "$HTTPS_LISTENER" ] && [ "$HTTPS_LISTENER" != "None" ]; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no ALB)${NC}"
+        ((failed++))
+    fi
+
+    # Test 6: HTTP Listener (redirect)
+    echo -ne "  ${GRAY}[6/8]${NC} HTTP Listener (80 redirect)...... "
+    if [ -n "$ALB_ARN" ]; then
+        HTTP_LISTENER=$(aws elbv2 describe-listeners \
+            --region "$AWS_REGION" \
+            --load-balancer-arn "$ALB_ARN" \
+            --query "Listeners[?Port==\`80\`].ListenerArn" \
+            --output text 2>/dev/null || echo "")
+        if [ -n "$HTTP_LISTENER" ] && [ "$HTTP_LISTENER" != "None" ]; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no ALB)${NC}"
+        ((failed++))
+    fi
+
+    # Test 7: WHIP routing rule
+    echo -ne "  ${GRAY}[7/8]${NC} WHIP Rule (whip -> ingress)..... "
+    if [ -n "$HTTPS_LISTENER" ] && [ "$HTTPS_LISTENER" != "None" ]; then
+        RULES=$(aws elbv2 describe-rules \
+            --region "$AWS_REGION" \
+            --listener-arn "$HTTPS_LISTENER" \
+            --query 'Rules[*].Priority' \
+            --output text 2>/dev/null || echo "")
+        if echo "$RULES" | grep -q "100"; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no listener)${NC}"
+        ((failed++))
+    fi
+
+    # Test 8: Egress routing rule
+    echo -ne "  ${GRAY}[8/8]${NC} Egress Rule (egress -> egress).. "
+    if [ -n "$HTTPS_LISTENER" ] && [ "$HTTPS_LISTENER" != "None" ]; then
+        if echo "$RULES" | grep -q "110"; then
+            echo -e "${GREEN}PASS${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no listener)${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/8)${NC}                       ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        ALB_DNS=$(aws elbv2 describe-load-balancers \
+            --region "$AWS_REGION" \
+            --load-balancer-arns "$ALB_ARN" \
+            --query 'LoadBalancers[0].DNSName' \
+            --output text 2>/dev/null || echo "")
+        echo -e "  ${BULLET} ALB: ${CYAN}$ALB_DNS${NC}"
+        echo ""
+        echo -e "  ${GRAY}ALB is healthy. Next: ${WHITE}setup-services${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/8${NC}                            ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-alb${GRAY} to create load balancer.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# SETUP SERVICES
+# ============================================================================
+
+do_setup_services() {
+    print_header "SETUP SERVICES"
+    load_config
+
+    print_step 1 12 "Checking prerequisites"
+    check_aws || return 1
+
+    # Check Docker is available
+    if ! command -v docker &> /dev/null; then
+        print_error "Docker not installed. Install Docker first."
+        return 1
+    fi
+    if ! docker info &> /dev/null; then
+        print_error "Docker daemon not running. Start Docker first."
+        return 1
+    fi
+    print_ok "Docker available"
+
+    # Get AWS account ID
+    AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
+    ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+    # Find dependencies
+    PRIVATE_SUBNET_1=$(find_subnet "$PRIVATE_SUBNET_1_NAME")
+    PRIVATE_SUBNET_2=$(find_subnet "$PRIVATE_SUBNET_2_NAME")
+    PUBLIC_SUBNET_1=$(find_subnet "$PUBLIC_SUBNET_1_NAME")
+    PUBLIC_SUBNET_2=$(find_subnet "$PUBLIC_SUBNET_2_NAME")
+    SFU_SG=$(find_sg "$SFU_SG_NAME")
+    INGRESS_SG=$(find_sg "$INGRESS_SG_NAME")
+    EGRESS_SG=$(find_sg "$EGRESS_SG_NAME")
+    SFU_TG_ARN=$(find_tg "$SFU_TG_NAME")
+    INGRESS_TG_ARN=$(find_tg "$INGRESS_TG_NAME")
+    EGRESS_TG_ARN=$(find_tg "$EGRESS_TG_NAME")
+
+    if [ -z "$PRIVATE_SUBNET_1" ]; then
+        print_error "Private subnets not found. Run setup-network first."
+        return 1
+    fi
+    if [ -z "$SFU_SG" ]; then
+        print_error "Security groups not found. Run setup-security-groups first."
+        return 1
+    fi
+    if [ -z "$SFU_TG_ARN" ]; then
+        print_error "Target groups not found. Run setup-alb first."
+        return 1
+    fi
+    # SFU runs in the public subnets: browsers send WebRTC media (UDP 50000-60000)
+    # and TURN/UDP (3478) straight to each node's public IP, which a private
+    # subnet behind NAT can't receive. Ingress and egress stay private.
+    if [ -z "$PUBLIC_SUBNET_1" ] || [ -z "$PUBLIC_SUBNET_2" ]; then
+        print_error "Public subnets not found. Run setup-network first."
+        return 1
+    fi
+    for sid in "$PUBLIC_SUBNET_1" "$PUBLIC_SUBNET_2"; do
+        if [ "$(aws ec2 describe-subnets --region "$AWS_REGION" --subnet-ids "$sid" \
+                --query 'Subnets[0].MapPublicIpOnLaunch' --output text)" != "True" ]; then
+            print_error "Public subnet $sid doesn't auto-assign public IPs; SFU nodes would be unreachable."
+            print_error "Fix: aws ec2 modify-subnet-attribute --region $AWS_REGION --subnet-id $sid --map-public-ip-on-launch"
+            return 1
+        fi
+    done
+    print_ok "All dependencies found (SFU -> public subnets, ingress/egress -> private)"
+
+    print_step 2 12 "Creating ECR Repositories"
+    for REPO in "$SFU_ECR_REPO" "$INGRESS_ECR_REPO" "$EGRESS_ECR_REPO"; do
+        if aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$REPO" &>/dev/null; then
+            echo -e "    ${GRAY}$REPO exists${NC}"
+        else
+            aws ecr create-repository --region "$AWS_REGION" --repository-name "$REPO" \
+                --image-scanning-configuration scanOnPush=true >/dev/null
+            echo -e "    ${GREEN}✔${NC} Created $REPO"
+        fi
+    done
+    print_ok "ECR repositories ready"
+
+    print_step 3 12 "Logging into ECR"
+    aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY" >/dev/null 2>&1
+    print_ok "Logged into ECR"
+
+    # Get script directory and source paths
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    SFU_FULL_PATH="$(cd "$SCRIPT_DIR/$SFU_SRC_PATH" 2>/dev/null && pwd)"
+    INGRESS_FULL_PATH="$(cd "$SCRIPT_DIR/$INGRESS_SRC_PATH" 2>/dev/null && pwd)"
+    EGRESS_FULL_PATH="$(cd "$SCRIPT_DIR/$EGRESS_SRC_PATH" 2>/dev/null && pwd)"
+
+    print_step 4 12 "Building SFU Image (amd64)"
+    if [ -d "$SFU_FULL_PATH" ]; then
+        echo -e "    ${GRAY}Building from $SFU_FULL_PATH${NC}"
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        docker build --progress=plain --platform linux/amd64 \
+            -t "${ECR_REGISTRY}/${SFU_ECR_REPO}:latest" "$SFU_FULL_PATH" 2>&1 | while read line; do
+            echo -e "    ${GRAY}│${NC} $line"
+        done
+        if [ ${PIPESTATUS[0]} -eq 0 ]; then
+            echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+            print_ok "SFU image built"
+        else
+            print_error "SFU build failed"
+            return 1
+        fi
+    else
+        print_error "SFU source not found at $SFU_FULL_PATH"
+        return 1
+    fi
+
+    print_step 5 12 "Building Ingress Image (amd64)"
+    if [ -d "$INGRESS_FULL_PATH" ]; then
+        echo -e "    ${GRAY}Building from $INGRESS_FULL_PATH${NC}"
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        GST_VERSION=$(cat "$INGRESS_FULL_PATH/.gst-version" 2>/dev/null || echo "1.24.12")
+        docker build --progress=plain --platform linux/amd64 \
+            --build-arg GSTVERSION="$GST_VERSION" \
+            -t "${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest" \
+            -f "$INGRESS_FULL_PATH/build/ingress/Dockerfile" "$INGRESS_FULL_PATH" 2>&1 | while read line; do
+            echo -e "    ${GRAY}│${NC} $line"
+        done
+        if [ ${PIPESTATUS[0]} -eq 0 ]; then
+            echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+            print_ok "Ingress image built"
+        else
+            print_error "Ingress build failed"
+            return 1
+        fi
+    else
+        print_error "Ingress source not found at $INGRESS_FULL_PATH"
+        return 1
+    fi
+
+    print_step 6 12 "Building Egress Image (amd64)"
+    if [ -d "$EGRESS_FULL_PATH" ]; then
+        # Egress needs sfu module, so use parent directory as build context
+        PARENT_DIR="$(dirname "$EGRESS_FULL_PATH")"
+        echo -e "    ${GRAY}Building from $PARENT_DIR (egress + sfu)${NC}"
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        GST_VERSION=$(cat "$EGRESS_FULL_PATH/.gst-version" 2>/dev/null || echo "1.24.12")
+        docker build --progress=plain --platform linux/amd64 \
+            --build-arg GSTVERSION="$GST_VERSION" \
+            -t "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" \
+            -f "$EGRESS_FULL_PATH/build/egress/Dockerfile.avirrav" "$PARENT_DIR" 2>&1 | while read line; do
+            echo -e "    ${GRAY}│${NC} $line"
+        done
+        if [ ${PIPESTATUS[0]} -eq 0 ]; then
+            echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+            print_ok "Egress image built"
+        else
+            print_error "Egress build failed"
+            return 1
+        fi
+    else
+        print_error "Egress source not found at $EGRESS_FULL_PATH"
+        return 1
+    fi
+
+    print_step 7 12 "Pushing Images to ECR"
+    echo -e "    ${GRAY}Pushing SFU...${NC}"
+    docker push "${ECR_REGISTRY}/${SFU_ECR_REPO}:latest" 2>&1 | tail -5 | while read line; do
+        echo -e "    ${GRAY}│${NC} $line"
+    done
+    echo -e "    ${GREEN}✔${NC} SFU pushed"
+
+    echo -e "    ${GRAY}Pushing Ingress...${NC}"
+    docker push "${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest" 2>&1 | tail -5 | while read line; do
+        echo -e "    ${GRAY}│${NC} $line"
+    done
+    echo -e "    ${GREEN}✔${NC} Ingress pushed"
+
+    echo -e "    ${GRAY}Pushing Egress...${NC}"
+    docker push "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" 2>&1 | tail -5 | while read line; do
+        echo -e "    ${GRAY}│${NC} $line"
+    done
+    echo -e "    ${GREEN}✔${NC} Egress pushed"
+    print_ok "All images pushed to ECR"
+
+    print_step 8 12 "Setting up API Credentials"
+    API_KEY_PARAM="/${NAME_PREFIX}/livekit/api-key"
+    API_SECRET_PARAM="/${NAME_PREFIX}/livekit/api-secret"
+
+    # Check if already exists
+    EXISTING_KEY=$(aws ssm get-parameter --region "$AWS_REGION" --name "$API_KEY_PARAM" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+    if [ -n "$EXISTING_KEY" ] && [ "$EXISTING_KEY" != "None" ]; then
+        API_KEY="$EXISTING_KEY"
+        API_SECRET=$(aws ssm get-parameter --region "$AWS_REGION" --name "$API_SECRET_PARAM" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null)
+        print_ok "Using existing API credentials"
+    else
+        API_KEY="API$(openssl rand -hex 8)"
+        API_SECRET=$(openssl rand -base64 32 | tr -d '+/=')
+        aws ssm put-parameter --region "$AWS_REGION" --name "$API_KEY_PARAM" --value "$API_KEY" --type "String" --overwrite >/dev/null
+        aws ssm put-parameter --region "$AWS_REGION" --name "$API_SECRET_PARAM" --value "$API_SECRET" --type "SecureString" --overwrite >/dev/null
+        print_ok "API credentials generated and stored in SSM"
+    fi
+
+    # Get Redis info from SSM
+    REDIS_PARAM="/${NAME_PREFIX}/redis/auth"
+    REDIS_AUTH=$(aws ssm get-parameter --region "$AWS_REGION" --name "$REDIS_PARAM" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+    REDIS_INSTANCE=$(find_instances "$REDIS_INSTANCE_NAME" | head -1)
+    REDIS_ENDPOINT=$(aws ec2 describe-instances --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE" \
+        --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text 2>/dev/null)
+
+    if [ -z "$REDIS_AUTH" ] || [ -z "$REDIS_ENDPOINT" ]; then
+        print_error "Redis not found. Run setup-redis first."
+        return 1
+    fi
+
+    # Get latest AMI
+    AMI_ID=$(get_al2023_ami)
+
+    print_step 9 12 "Creating SFU Launch Template & ASG"
+    EXISTING_SFU_ASG=$(find_asg "$SFU_ASG_NAME")
+    if [ -n "$EXISTING_SFU_ASG" ]; then
+        print_ok "SFU ASG already exists — checking it against config"
+        reconcile_asg "SFU" "$SFU_ASG_NAME" "$SFU_LT_NAME" "$SFU_INSTANCE_TYPE" "$SFU_PROFILE_NAME" "$SFU_SG" "$SFU_TG_ARN" "$SFU_MIN" "$SFU_MAX" "$PUBLIC_SUBNET_1,$PUBLIC_SUBNET_2" public
+        sync_sfu_userdata
+        if [ "$SFU_USERDATA_CHANGED" = true ]; then
+            print_warn "Running SFU servers still use the old boot config. Run: rolling-refresh sfu"
+        fi
+    else
+        aws ec2 delete-launch-template --region "$AWS_REGION" --launch-template-name "$SFU_LT_NAME" >/dev/null 2>&1 || true
+
+        build_sfu_userdata
+
+        aws ec2 create-launch-template --region "$AWS_REGION" --launch-template-name "$SFU_LT_NAME" \
+            --launch-template-data "{
+                \"ImageId\": \"$AMI_ID\",
+                \"InstanceType\": \"$SFU_INSTANCE_TYPE\",
+                \"IamInstanceProfile\": {\"Name\": \"$SFU_PROFILE_NAME\"},
+                \"SecurityGroupIds\": [\"$SFU_SG\"],
+                \"UserData\": \"$SFU_USERDATA\",
+                \"MetadataOptions\": {\"HttpTokens\": \"required\", \"HttpPutResponseHopLimit\": 2},
+                \"Monitoring\": {\"Enabled\": true},
+                \"BlockDeviceMappings\": [{\"DeviceName\": \"/dev/xvda\", \"Ebs\": {\"VolumeSize\": 30, \"VolumeType\": \"gp3\", \"Encrypted\": true}}],
+                \"TagSpecifications\": [{\"ResourceType\": \"instance\", \"Tags\": [{\"Key\": \"Name\", \"Value\": \"$SFU_INSTANCE_NAME\"}]}]
+            }" >/dev/null
+
+        aws autoscaling create-auto-scaling-group --region "$AWS_REGION" \
+            --auto-scaling-group-name "$SFU_ASG_NAME" \
+            --launch-template "LaunchTemplateName=$SFU_LT_NAME,Version=\$Latest" \
+            --min-size "$SFU_MIN" --max-size "$SFU_MAX" --desired-capacity "$SFU_MIN" \
+            --vpc-zone-identifier "$PUBLIC_SUBNET_1,$PUBLIC_SUBNET_2" \
+            --target-group-arns "$SFU_TG_ARN" \
+            --health-check-type ELB --health-check-grace-period 300 \
+            --tags "Key=Name,Value=$SFU_INSTANCE_NAME,PropagateAtLaunch=true"
+        print_ok "SFU ASG created in public subnets (min: $SFU_MIN, max: $SFU_MAX)"
+    fi
+
+    print_step 10 12 "Creating Ingress Launch Template & ASG"
+    EXISTING_INGRESS_ASG=$(find_asg "$INGRESS_ASG_NAME")
+    if [ -n "$EXISTING_INGRESS_ASG" ]; then
+        print_ok "Ingress ASG already exists — checking it against config"
+        reconcile_asg "Ingress" "$INGRESS_ASG_NAME" "$INGRESS_LT_NAME" "$INGRESS_INSTANCE_TYPE" "$INGRESS_PROFILE_NAME" "$INGRESS_SG" "$INGRESS_TG_ARN" "$INGRESS_MIN" "$INGRESS_MAX" "$PRIVATE_SUBNET_1,$PRIVATE_SUBNET_2" private
+    else
+        aws ec2 delete-launch-template --region "$AWS_REGION" --launch-template-name "$INGRESS_LT_NAME" >/dev/null 2>&1 || true
+
+        install -m 600 /dev/null /tmp/ingress-userdata.sh
+        cat > /tmp/ingress-userdata.sh << EOFUSERDATA
+#!/bin/bash
+exec > /var/log/user-data.log 2>&1
+set -x
+
+yum update -y
+yum install -y docker jq aws-cli
+
+# Install SSM agent for remote management and logs
+yum install -y https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/linux_amd64/amazon-ssm-agent.rpm || true
+systemctl enable amazon-ssm-agent
+systemctl start amazon-ssm-agent
+
+systemctl start docker && systemctl enable docker
+
+aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+
+API_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_KEY_PARAM} --query 'Parameter.Value' --output text)
+API_SECRET=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_SECRET_PARAM} --with-decryption --query 'Parameter.Value' --output text)
+REDIS_PASS=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${REDIS_PARAM} --with-decryption --query 'Parameter.Value' --output text)
+
+mkdir -p /etc/ingress
+cat > /etc/ingress/config.yaml << EOFCONFIG
+api_key: \$API_KEY
+api_secret: \$API_SECRET
+ws_url: wss://${SFU_DOMAIN}
+redis:
+  address: ${REDIS_ENDPOINT}:6379
+  password: \$REDIS_PASS
+rtmp_port: 1935
+whip_port: 8080
+health_port: 8081
+logging:
+  level: info
+EOFCONFIG
+
+docker pull ${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest
+docker run -d --name ingress --restart always --network host \\
+  -v /etc/ingress/config.yaml:/etc/ingress/config.yaml:ro \\
+  ${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest --config /etc/ingress/config.yaml
+EOFUSERDATA
+        INGRESS_USERDATA=$(base64 -i /tmp/ingress-userdata.sh)
+        rm -f /tmp/ingress-userdata.sh
+
+        aws ec2 create-launch-template --region "$AWS_REGION" --launch-template-name "$INGRESS_LT_NAME" \
+            --launch-template-data "{
+                \"ImageId\": \"$AMI_ID\",
+                \"InstanceType\": \"$INGRESS_INSTANCE_TYPE\",
+                \"IamInstanceProfile\": {\"Name\": \"$INGRESS_PROFILE_NAME\"},
+                \"SecurityGroupIds\": [\"$INGRESS_SG\"],
+                \"UserData\": \"$INGRESS_USERDATA\",
+                \"MetadataOptions\": {\"HttpTokens\": \"required\", \"HttpPutResponseHopLimit\": 2},
+                \"Monitoring\": {\"Enabled\": true},
+                \"BlockDeviceMappings\": [{\"DeviceName\": \"/dev/xvda\", \"Ebs\": {\"VolumeSize\": 30, \"VolumeType\": \"gp3\", \"Encrypted\": true}}],
+                \"TagSpecifications\": [{\"ResourceType\": \"instance\", \"Tags\": [{\"Key\": \"Name\", \"Value\": \"$INGRESS_INSTANCE_NAME\"}]}]
+            }" >/dev/null
+
+        aws autoscaling create-auto-scaling-group --region "$AWS_REGION" \
+            --auto-scaling-group-name "$INGRESS_ASG_NAME" \
+            --launch-template "LaunchTemplateName=$INGRESS_LT_NAME,Version=\$Latest" \
+            --min-size "$INGRESS_MIN" --max-size "$INGRESS_MAX" --desired-capacity "$INGRESS_MIN" \
+            --vpc-zone-identifier "$PRIVATE_SUBNET_1,$PRIVATE_SUBNET_2" \
+            --target-group-arns "$INGRESS_TG_ARN" \
+            --health-check-type ELB --health-check-grace-period 300 \
+            --tags "Key=Name,Value=$INGRESS_INSTANCE_NAME,PropagateAtLaunch=true"
+        print_ok "Ingress ASG created (min: $INGRESS_MIN, max: $INGRESS_MAX)"
+    fi
+
+    print_step 11 12 "Creating Egress Launch Template & ASG"
+    EXISTING_EGRESS_ASG=$(find_asg "$EGRESS_ASG_NAME")
+    if [ -n "$EXISTING_EGRESS_ASG" ]; then
+        print_ok "Egress ASG already exists — checking it against config"
+        reconcile_asg "Egress" "$EGRESS_ASG_NAME" "$EGRESS_LT_NAME" "$EGRESS_INSTANCE_TYPE" "$EGRESS_PROFILE_NAME" "$EGRESS_SG" "$EGRESS_TG_ARN" "$EGRESS_MIN" "$EGRESS_MAX" "$PRIVATE_SUBNET_1,$PRIVATE_SUBNET_2" private
+    else
+        aws ec2 delete-launch-template --region "$AWS_REGION" --launch-template-name "$EGRESS_LT_NAME" >/dev/null 2>&1 || true
+
+        install -m 600 /dev/null /tmp/egress-userdata.sh
+        cat > /tmp/egress-userdata.sh << EOFUSERDATA
+#!/bin/bash
+exec > /var/log/user-data.log 2>&1
+set -x
+
+yum update -y
+yum install -y docker jq aws-cli
+
+# Install SSM agent for remote management and logs
+yum install -y https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/linux_amd64/amazon-ssm-agent.rpm || true
+systemctl enable amazon-ssm-agent
+systemctl start amazon-ssm-agent
+
+systemctl start docker && systemctl enable docker
+
+aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+
+API_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_KEY_PARAM} --query 'Parameter.Value' --output text)
+API_SECRET=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_SECRET_PARAM} --with-decryption --query 'Parameter.Value' --output text)
+REDIS_PASS=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${REDIS_PARAM} --with-decryption --query 'Parameter.Value' --output text)
+
+mkdir -p /etc/egress
+cat > /etc/egress/config.yaml << EOFCONFIG
+api_key: \$API_KEY
+api_secret: \$API_SECRET
+ws_url: wss://${SFU_DOMAIN}
+redis:
+  address: ${REDIS_ENDPOINT}:6379
+  password: \$REDIS_PASS
+health_port: 8081
+logging:
+  level: info
+EOFCONFIG
+
+docker pull ${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest
+docker run -d --name egress --restart always --network host --shm-size=2gb \\
+  -v /etc/egress/config.yaml:/etc/egress/config.yaml:ro \\
+  -e EGRESS_CONFIG_FILE=/etc/egress/config.yaml \\
+  ${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest
+EOFUSERDATA
+        EGRESS_USERDATA=$(base64 -i /tmp/egress-userdata.sh)
+        rm -f /tmp/egress-userdata.sh
+
+        aws ec2 create-launch-template --region "$AWS_REGION" --launch-template-name "$EGRESS_LT_NAME" \
+            --launch-template-data "{
+                \"ImageId\": \"$AMI_ID\",
+                \"InstanceType\": \"$EGRESS_INSTANCE_TYPE\",
+                \"IamInstanceProfile\": {\"Name\": \"$EGRESS_PROFILE_NAME\"},
+                \"SecurityGroupIds\": [\"$EGRESS_SG\"],
+                \"UserData\": \"$EGRESS_USERDATA\",
+                \"MetadataOptions\": {\"HttpTokens\": \"required\", \"HttpPutResponseHopLimit\": 2},
+                \"Monitoring\": {\"Enabled\": true},
+                \"BlockDeviceMappings\": [{\"DeviceName\": \"/dev/xvda\", \"Ebs\": {\"VolumeSize\": 50, \"VolumeType\": \"gp3\", \"Encrypted\": true}}],
+                \"TagSpecifications\": [{\"ResourceType\": \"instance\", \"Tags\": [{\"Key\": \"Name\", \"Value\": \"$EGRESS_INSTANCE_NAME\"}]}]
+            }" >/dev/null
+
+        aws autoscaling create-auto-scaling-group --region "$AWS_REGION" \
+            --auto-scaling-group-name "$EGRESS_ASG_NAME" \
+            --launch-template "LaunchTemplateName=$EGRESS_LT_NAME,Version=\$Latest" \
+            --min-size "$EGRESS_MIN" --max-size "$EGRESS_MAX" --desired-capacity "$EGRESS_MIN" \
+            --vpc-zone-identifier "$PRIVATE_SUBNET_1,$PRIVATE_SUBNET_2" \
+            --target-group-arns "$EGRESS_TG_ARN" \
+            --health-check-type ELB --health-check-grace-period 300 \
+            --tags "Key=Name,Value=$EGRESS_INSTANCE_NAME,PropagateAtLaunch=true"
+        print_ok "Egress ASG created (min: $EGRESS_MIN, max: $EGRESS_MAX)"
+    fi
+
+    print_step 12 12 "Checking instance status"
+
+    check_tg_status() {
+        local tg_arn="$1"
+        local name="$2"
+        local total=$(aws elbv2 describe-target-health --region "$AWS_REGION" --target-group-arn "$tg_arn" \
+            --query 'TargetHealthDescriptions | length(@)' --output text 2>/dev/null || echo "0")
+        local healthy=$(aws elbv2 describe-target-health --region "$AWS_REGION" --target-group-arn "$tg_arn" \
+            --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' --output text 2>/dev/null || echo "0")
+        if [ "$healthy" -ge 1 ]; then
+            echo -e "    ${GREEN}✔${NC} $name: $healthy/$total healthy"
+        elif [ "$total" -ge 1 ]; then
+            echo -e "    ${YELLOW}⚠${NC} $name: $total registered, 0 healthy (check logs)"
+        else
+            echo -e "    ${RED}✘${NC} $name: no targets registered"
+        fi
+    }
+
+    check_tg_status "$SFU_TG_ARN" "SFU"
+    check_tg_status "$INGRESS_TG_ARN" "Ingress"
+    check_tg_status "$EGRESS_TG_ARN" "Egress"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}          ${BOLD}${WHITE}SERVICES DEPLOYED${NC}                        ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${BOLD}LiveKit URL:${NC}"
+    echo -e "  ${BULLET} ${CYAN}wss://$SFU_DOMAIN${NC}"
+    echo ""
+    echo -e "  ${BOLD}API Credentials:${NC}"
+    echo -e "  ${BULLET} Key:    ${CYAN}$API_KEY${NC}"
+    echo -e "  ${BULLET} Secret: ${GRAY}(stored in SSM: $API_SECRET_PARAM)${NC}"
+    echo ""
+    echo -e "  ${BOLD}Services:${NC}"
+    echo -e "  ${BULLET} SFU:     ${CYAN}$SFU_MIN${NC} instance(s)"
+    echo -e "  ${BULLET} Ingress: ${CYAN}$INGRESS_MIN${NC} instance(s)"
+    echo -e "  ${BULLET} Egress:  ${CYAN}$EGRESS_MIN${NC} instance(s)"
+    echo ""
+    echo -e "  ${GREEN}Infrastructure deployment complete!${NC}"
+    echo ""
+}
+
+# ============================================================================
+# REBUILD AND DEPLOY (build, push, restart instances)
+# ============================================================================
+
+do_rebuild_deploy() {
+    print_header "REBUILD & DEPLOY"
+    load_config
+
+    print_step 1 7 "Checking prerequisites"
+    check_aws || return 1
+    if ! command -v docker &> /dev/null; then
+        print_error "Docker not installed"
+        return 1
+    fi
+    print_ok "All dependencies found"
+
+    AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
+    ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+    print_step 2 7 "Logging into ECR"
+    aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY" > /dev/null 2>&1
+    print_ok "Logged into ECR"
+
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    SFU_FULL_PATH="$(cd "$SCRIPT_DIR/$SFU_SRC_PATH" 2>/dev/null && pwd)"
+    INGRESS_FULL_PATH="$(cd "$SCRIPT_DIR/$INGRESS_SRC_PATH" 2>/dev/null && pwd)"
+    EGRESS_FULL_PATH="$(cd "$SCRIPT_DIR/$EGRESS_SRC_PATH" 2>/dev/null && pwd)"
+
+    print_step 3 7 "Building SFU Image (amd64)"
+    if [ -d "$SFU_FULL_PATH" ]; then
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        docker build --progress=plain --platform linux/amd64 \
+            -t "${ECR_REGISTRY}/${SFU_ECR_REPO}:latest" "$SFU_FULL_PATH" 2>&1 | while read line; do
+            echo -e "    ${GRAY}│${NC} $line"
+        done
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        # Verify image was created
+        if docker image inspect "${ECR_REGISTRY}/${SFU_ECR_REPO}:latest" > /dev/null 2>&1; then
+            print_ok "SFU image built"
+        else
+            print_error "SFU build failed"
+            return 1
+        fi
+    fi
+
+    print_step 4 7 "Building Ingress Image (amd64)"
+    if [ -d "$INGRESS_FULL_PATH" ]; then
+        GST_VERSION=$(cat "$INGRESS_FULL_PATH/.gst-version" 2>/dev/null || echo "1.24.12")
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        docker build --progress=plain --platform linux/amd64 \
+            --build-arg GSTVERSION="$GST_VERSION" \
+            -t "${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest" \
+            -f "$INGRESS_FULL_PATH/build/ingress/Dockerfile" "$INGRESS_FULL_PATH" 2>&1 | while read line; do
+            echo -e "    ${GRAY}│${NC} $line"
+        done
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        if docker image inspect "${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest" > /dev/null 2>&1; then
+            print_ok "Ingress image built"
+        else
+            print_error "Ingress build failed"
+            return 1
+        fi
+    fi
+
+    print_step 5 7 "Building Egress Image (amd64)"
+    if [ -d "$EGRESS_FULL_PATH" ]; then
+        PARENT_DIR="$(dirname "$EGRESS_FULL_PATH")"
+        GST_VERSION=$(cat "$EGRESS_FULL_PATH/.gst-version" 2>/dev/null || echo "1.24.12")
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        docker build --progress=plain --platform linux/amd64 \
+            --build-arg GSTVERSION="$GST_VERSION" \
+            -t "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" \
+            -f "$EGRESS_FULL_PATH/build/egress/Dockerfile.avirrav" "$PARENT_DIR" 2>&1 | while read line; do
+            echo -e "    ${GRAY}│${NC} $line"
+        done
+        echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
+        if docker image inspect "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" > /dev/null 2>&1; then
+            print_ok "Egress image built"
+        else
+            print_error "Egress build failed"
+            return 1
+        fi
+    fi
+
+    print_step 6 7 "Pushing to ECR"
+    echo -e "    ${GRAY}Pushing SFU...${NC}"
+    docker push "${ECR_REGISTRY}/${SFU_ECR_REPO}:latest" > /dev/null 2>&1 && echo -e "    ${GREEN}✔${NC} SFU pushed"
+    echo -e "    ${GRAY}Pushing Ingress...${NC}"
+    docker push "${ECR_REGISTRY}/${INGRESS_ECR_REPO}:latest" > /dev/null 2>&1 && echo -e "    ${GREEN}✔${NC} Ingress pushed"
+    echo -e "    ${GRAY}Pushing Egress...${NC}"
+    docker push "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" > /dev/null 2>&1 && echo -e "    ${GREEN}✔${NC} Egress pushed"
+    print_ok "All images pushed"
+
+    print_step 7 7 "Replacing instances (zero downtime)"
+    # Same image tag (:latest) means the launch template is unchanged, so every
+    # server must be replaced (SkipMatching=false). New servers pull the new image.
+    do_rolling_refresh "" "all" "100" "false"
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}          ${BOLD}${WHITE}REBUILD & DEPLOY COMPLETE${NC}               ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${GRAY}New instances will pull the latest images on boot.${NC}"
+    echo -e "  ${GRAY}Check status in 2-3 minutes: ${WHITE}check-services-status${NC}"
+    echo ""
+}
+
+# ============================================================================
+# UPDATE SFU CONFIG (no image rebuild)
+# Re-renders the SFU boot config from config.sh (e.g. WEBHOOK_URLS) into a new
+# launch template version. Running servers keep the old config until
+# rolling-refresh sfu replaces them.
+# ============================================================================
+
+do_update_sfu_config() {
+    print_header "UPDATE SFU CONFIG"
+    load_config
+
+    print_step 1 3 "Checking prerequisites"
+    check_aws || return 1
+    AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
+    ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+    API_KEY_PARAM="/${NAME_PREFIX}/livekit/api-key"
+    API_SECRET_PARAM="/${NAME_PREFIX}/livekit/api-secret"
+    REDIS_PARAM="/${NAME_PREFIX}/redis/auth"
+
+    if [ -z "$(find_lt "$SFU_LT_NAME")" ]; then
+        print_err "Launch template $SFU_LT_NAME not found. Run setup-services first."
+        return 1
+    fi
+    REDIS_INSTANCE=$(find_instances "$REDIS_INSTANCE_NAME" | awk '{print $1}')
+    if [ -z "$REDIS_INSTANCE" ]; then
+        print_err "Redis instance not found. Run setup-redis first."
+        return 1
+    fi
+    REDIS_ENDPOINT=$(aws ec2 describe-instances --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE" \
+        --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text)
+    print_ok "Launch template: $SFU_LT_NAME | Redis: $REDIS_ENDPOINT"
+
+    print_step 2 3 "Rendering SFU config from config.sh"
+    if [ -n "${WEBHOOK_URLS// /}" ]; then
+        local n=0 u
+        for u in $WEBHOOK_URLS; do n=$((n + 1)); print_info "webhook: $u"; done
+        print_ok "$n webhook URL(s)"
+    else
+        print_info "WEBHOOK_URLS is empty: webhooks off"
+    fi
+
+    print_step 3 3 "Updating launch template"
+    sync_sfu_userdata
+
+    echo ""
+    if [ "$SFU_USERDATA_CHANGED" = true ]; then
+        echo -e "  ${GRAY}New SFU servers will use this config. Replace the running ones with zero downtime:${NC}"
+        echo -e "    ${WHITE}./avirrav --rolling-refresh sfu${NC}"
+    else
+        echo -e "  ${GRAY}Nothing changed.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# ROLLING REFRESH (ZERO DOWNTIME)
+# Uses an Auto Scaling instance refresh. With min-healthy 100% (the default)
+# AWS launches the replacement first (up to 200% capacity), waits until it is
+# healthy behind the ALB, then terminates an old server. Only servers whose
+# launch template version differs are replaced (SkipMatching).
+# ============================================================================
+
+do_rolling_refresh() {
+    local service="${2:-all}"
+    local min_healthy="${3:-100}"
+    local skip_matching="${4:-true}"   # false = replace every server (e.g. new image under the same tag)
+
+    print_header "ROLLING REFRESH"
+    load_config
+
+    print_step 1 3 "Checking prerequisites"
+    check_aws || return 1
+    if ! [[ "$min_healthy" =~ ^[0-9]+$ ]] || [ "$min_healthy" -gt 100 ]; then
+        print_error "Min healthy must be 0-100 (got: $min_healthy)"
+        return 1
+    fi
+
+    local asgs=()
+    case "$service" in
+        sfu)     asgs+=("$SFU_ASG_NAME") ;;
+        ingress) asgs+=("$INGRESS_ASG_NAME") ;;
+        egress)  asgs+=("$EGRESS_ASG_NAME") ;;
+        all)     asgs+=("$SFU_ASG_NAME" "$INGRESS_ASG_NAME" "$EGRESS_ASG_NAME") ;;
+        *)
+            print_error "Unknown service: $service (use: sfu, ingress, egress, all)"
+            return 1
+            ;;
+    esac
+
+    # Launch-before-terminate needs headroom above the group's current size.
+    local max_healthy=100
+    [ "$min_healthy" -ge 100 ] && max_healthy=200
+    if [ "$max_healthy" -eq 200 ]; then
+        print_ok "Mode: zero downtime (new server launched and healthy before an old one is removed)"
+    else
+        print_warn "Mode: min ${min_healthy}% healthy — old servers are removed before replacements are ready"
+    fi
+
+    print_step 2 3 "Starting instance refresh"
+    local asg current_status prefs out
+    for asg in "${asgs[@]}"; do
+        current_status=$(aws autoscaling describe-instance-refreshes --region "$AWS_REGION" \
+            --auto-scaling-group-name "$asg" \
+            --query 'InstanceRefreshes[0].Status' --output text 2>/dev/null || echo "None")
+        if [[ "$current_status" == "Pending" || "$current_status" == "InProgress" ]]; then
+            print_warn "$asg: refresh already in progress"
+            continue
+        fi
+
+        prefs="{\"MinHealthyPercentage\": $min_healthy, \"MaxHealthyPercentage\": $max_healthy, \"InstanceWarmup\": 120, \"SkipMatching\": $skip_matching}"
+        if out=$(aws autoscaling start-instance-refresh --region "$AWS_REGION" \
+                --auto-scaling-group-name "$asg" --strategy Rolling \
+                --preferences "$prefs" --query 'InstanceRefreshId' --output text 2>&1); then
+            print_ok "$asg: started ($out)"
+        else
+            print_err "$asg: could not start refresh: $out"
+            return 1
+        fi
+    done
+
+    print_step 3 3 "Refresh initiated"
+    echo ""
+    if [ "$skip_matching" = true ]; then
+        echo -e "  ${GRAY}Servers already on the latest launch template are left alone.${NC}"
+    else
+        echo -e "  ${GRAY}Every server is replaced (SkipMatching off).${NC}"
+    fi
+    echo -e "  ${GRAY}Monitor progress:${NC} ${WHITE}./avirrav --refresh-status${NC}"
+    echo -e "  ${GRAY}AWS Console:${NC} ${CYAN}https://${AWS_REGION}.console.aws.amazon.com/ec2/home?region=${AWS_REGION}#AutoScalingGroups:${NC}"
+    echo ""
+}
+
+do_refresh_status() {
+    print_header "REFRESH STATUS"
+    load_config
+
+    echo ""
+    local asg short_name info status progress reason
+    for asg in "$SFU_ASG_NAME" "$INGRESS_ASG_NAME" "$EGRESS_ASG_NAME"; do
+        short_name=$(echo "$asg" | sed 's/.*-\([a-z]*\)-asg/\1/' | tr '[:lower:]' '[:upper:]')
+        echo -e "  ${BOLD}${WHITE}$short_name${NC} ($asg)"
+
+        info=$(aws autoscaling describe-instance-refreshes --region "$AWS_REGION" \
+            --auto-scaling-group-name "$asg" \
+            --query 'InstanceRefreshes[0].[Status,PercentageComplete,StatusReason]' \
+            --output text 2>/dev/null || echo "None")
+        IFS=$'\t' read -r status progress reason <<< "$info"
+
+        case "$status" in
+            Successful) echo -e "    Status: ${GREEN}$status${NC}" ;;
+            InProgress|Pending) echo -e "    Status: ${YELLOW}$status${NC} (${progress}%)" ;;
+            Failed|Cancelled|RollbackSuccessful|RollbackFailed) echo -e "    Status: ${RED}$status${NC}" ;;
+            None|null|"") echo -e "    Status: ${GRAY}No recent refresh${NC}" ;;
+            *) echo -e "    Status: $status" ;;
+        esac
+        [ -n "$reason" ] && [ "$reason" != "None" ] && echo -e "    ${GRAY}$reason${NC}"
+        echo ""
+    done
+}
+
+# ============================================================================
+# CHECK SERVICES STATUS
+# ============================================================================
+
+do_check_services_status() {
+    print_header "CHECK SERVICES STATUS"
+    load_config
+
+    local passed=0
+    local failed=0
+    AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query 'Account' --output text)
+    ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+
+    echo ""
+    echo -e "  ${BOLD}${WHITE}Running Services Tests${NC}"
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    # Test 1: SFU ECR repo
+    echo -ne "  ${GRAY}[1/9]${NC} SFU ECR Repository............... "
+    if aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$SFU_ECR_REPO" &>/dev/null; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 2: Ingress ECR repo
+    echo -ne "  ${GRAY}[2/9]${NC} Ingress ECR Repository........... "
+    if aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$INGRESS_ECR_REPO" &>/dev/null; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 3: Egress ECR repo
+    echo -ne "  ${GRAY}[3/9]${NC} Egress ECR Repository............ "
+    if aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$EGRESS_ECR_REPO" &>/dev/null; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 4: SFU ASG
+    echo -ne "  ${GRAY}[4/9]${NC} SFU Auto Scaling Group........... "
+    SFU_ASG=$(find_asg "$SFU_ASG_NAME")
+    if [ -n "$SFU_ASG" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 5: Ingress ASG
+    echo -ne "  ${GRAY}[5/9]${NC} Ingress Auto Scaling Group....... "
+    INGRESS_ASG=$(find_asg "$INGRESS_ASG_NAME")
+    if [ -n "$INGRESS_ASG" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 6: Egress ASG
+    echo -ne "  ${GRAY}[6/9]${NC} Egress Auto Scaling Group........ "
+    EGRESS_ASG=$(find_asg "$EGRESS_ASG_NAME")
+    if [ -n "$EGRESS_ASG" ]; then
+        echo -e "${GREEN}PASS${NC}"
+        ((passed++))
+    else
+        echo -e "${RED}FAIL${NC}"
+        ((failed++))
+    fi
+
+    # Test 7: SFU TG healthy
+    echo -ne "  ${GRAY}[7/9]${NC} SFU Target Group Healthy......... "
+    SFU_TG_ARN=$(find_tg "$SFU_TG_NAME")
+    if [ -n "$SFU_TG_ARN" ]; then
+        SFU_HEALTHY=$(aws elbv2 describe-target-health --region "$AWS_REGION" --target-group-arn "$SFU_TG_ARN" \
+            --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' --output text 2>/dev/null || echo "0")
+        if [ "$SFU_HEALTHY" -ge 1 ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}($SFU_HEALTHY healthy)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(0 healthy)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no TG)${NC}"
+        ((failed++))
+    fi
+
+    # Test 8: Ingress TG healthy
+    echo -ne "  ${GRAY}[8/9]${NC} Ingress Target Group Healthy..... "
+    INGRESS_TG_ARN=$(find_tg "$INGRESS_TG_NAME")
+    if [ -n "$INGRESS_TG_ARN" ]; then
+        INGRESS_HEALTHY=$(aws elbv2 describe-target-health --region "$AWS_REGION" --target-group-arn "$INGRESS_TG_ARN" \
+            --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' --output text 2>/dev/null || echo "0")
+        if [ "$INGRESS_HEALTHY" -ge 1 ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}($INGRESS_HEALTHY healthy)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(0 healthy)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no TG)${NC}"
+        ((failed++))
+    fi
+
+    # Test 9: Egress TG healthy
+    echo -ne "  ${GRAY}[9/9]${NC} Egress Target Group Healthy...... "
+    EGRESS_TG_ARN=$(find_tg "$EGRESS_TG_NAME")
+    if [ -n "$EGRESS_TG_ARN" ]; then
+        EGRESS_HEALTHY=$(aws elbv2 describe-target-health --region "$AWS_REGION" --target-group-arn "$EGRESS_TG_ARN" \
+            --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' --output text 2>/dev/null || echo "0")
+        if [ "$EGRESS_HEALTHY" -ge 1 ]; then
+            echo -e "${GREEN}PASS${NC} ${GRAY}($EGRESS_HEALTHY healthy)${NC}"
+            ((passed++))
+        else
+            echo -e "${RED}FAIL${NC} ${GRAY}(0 healthy)${NC}"
+            ((failed++))
+        fi
+    else
+        echo -e "${RED}FAIL${NC} ${GRAY}(no TG)${NC}"
+        ((failed++))
+    fi
+
+    # Summary
+    echo ""
+    echo -e "  ${GRAY}────────────────────────────────────────────${NC}"
+
+    if [ $failed -eq 0 ]; then
+        echo ""
+        echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}ALL TESTS PASSED ($passed/9)${NC}                       ${GREEN}│${NC}"
+        echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${BOLD}LiveKit URL:${NC} ${CYAN}wss://$SFU_DOMAIN${NC}"
+        echo ""
+        echo -e "  ${GREEN}All services are healthy!${NC}"
+    else
+        echo ""
+        echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+        echo -e "${RED}│${NC}      ${BOLD}${WHITE}TESTS FAILED: $failed/9${NC}                            ${RED}│${NC}"
+        echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+        echo ""
+        echo -e "  ${GRAY}Run ${WHITE}setup-services${GRAY} to deploy services.${NC}"
+    fi
+    echo ""
+}
+
+# ============================================================================
+# DESTROY
+# ============================================================================
+
+do_destroy() {
+    load_config
+
+    # Check AWS authentication first
+    echo ""
+    echo -ne "  ${GRAY}Checking AWS authentication...${NC} "
+    if ! aws sts get-caller-identity --region "$AWS_REGION" >/dev/null 2>&1; then
+        echo -e "${RED}FAILED${NC}"
+        echo ""
+        echo -e "  ${RED}AWS session expired or not logged in.${NC}"
+        echo -e "  ${GRAY}Run: ${WHITE}aws sso login${GRAY} and try again.${NC}"
+        echo ""
+        return 1
+    fi
+    echo -e "${GREEN}OK${NC}"
+
+    echo ""
+    echo -e "${RED}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${RED}│${NC}      ${BOLD}${WHITE}⚠️  DESTROY ALL INFRASTRUCTURE${NC}                ${RED}│${NC}"
+    echo -e "${RED}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${RED}This will PERMANENTLY DELETE all resources:${NC}"
+    echo -e "  ${GRAY}• Auto Scaling Groups (SFU, Ingress, Egress)${NC}"
+    echo -e "  ${GRAY}• EC2 Instances & Launch Templates${NC}"
+    echo -e "  ${GRAY}• Load Balancer & Target Groups${NC}"
+    echo -e "  ${GRAY}• Redis Instance${NC}"
+    echo -e "  ${GRAY}• SSL Certificate${NC}"
+    echo -e "  ${GRAY}• Security Groups${NC}"
+    echo -e "  ${GRAY}• IAM Roles & Instance Profiles${NC}"
+    echo -e "  ${GRAY}• VPC, Subnets, NAT Gateway${NC}"
+    echo -e "  ${GRAY}• Route 53 Hosted Zone & DNS Records${NC}"
+    echo ""
+    echo -e "  ${YELLOW}Project: ${WHITE}${PROJECT_NAME}${NC}"
+    echo -e "  ${YELLOW}Domain:  ${WHITE}${DOMAIN_NAME}${NC}"
+    echo -e "  ${YELLOW}Region:  ${WHITE}${AWS_REGION}${NC}"
+    echo ""
+    echo -ne "  ${RED}Type 'yes' to confirm destruction: ${NC}"
+    read -r CONFIRM
+
+    if [ "$CONFIRM" != "yes" ]; then
+        echo ""
+        echo -e "  ${GREEN}Aborted. No resources were deleted.${NC}"
+        echo ""
+        return 0
+    fi
+
+    echo ""
+    echo -e "  ${YELLOW}Starting destruction...${NC}"
+    echo ""
+
+    # Delete Auto Scaling Groups
+    echo -ne "  ${GRAY}[1/12]${NC} Deleting Auto Scaling Groups... "
+    aws autoscaling delete-auto-scaling-group --region "$AWS_REGION" --auto-scaling-group-name "${NAME_PREFIX}-sfu-asg" --force-delete 2>/dev/null || true
+    aws autoscaling delete-auto-scaling-group --region "$AWS_REGION" --auto-scaling-group-name "${NAME_PREFIX}-ingress-asg" --force-delete 2>/dev/null || true
+    aws autoscaling delete-auto-scaling-group --region "$AWS_REGION" --auto-scaling-group-name "${NAME_PREFIX}-egress-asg" --force-delete 2>/dev/null || true
+    echo -e "${GREEN}DONE${NC}"
+
+    echo -e "  ${GRAY}      Waiting for instances to terminate...${NC}"
+    sleep 30
+
+    # Delete Launch Templates
+    echo -ne "  ${GRAY}[2/12]${NC} Deleting Launch Templates....... "
+    aws ec2 delete-launch-template --region "$AWS_REGION" --launch-template-name "${NAME_PREFIX}-sfu-lt" >/dev/null 2>&1 || true
+    aws ec2 delete-launch-template --region "$AWS_REGION" --launch-template-name "${NAME_PREFIX}-ingress-lt" >/dev/null 2>&1 || true
+    aws ec2 delete-launch-template --region "$AWS_REGION" --launch-template-name "${NAME_PREFIX}-egress-lt" >/dev/null 2>&1 || true
+    echo -e "${GREEN}DONE${NC}"
+
+    # Find and delete Load Balancer
+    echo -ne "  ${GRAY}[3/12]${NC} Deleting Load Balancer.......... "
+    ALB_ARN=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --names "${NAME_PREFIX}-alb" \
+        --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>/dev/null || echo "")
+    if [ -n "$ALB_ARN" ] && [ "$ALB_ARN" != "None" ]; then
+        aws elbv2 delete-load-balancer --region "$AWS_REGION" --load-balancer-arn "$ALB_ARN" >/dev/null 2>&1 || true
+        echo -e "${GREEN}DONE${NC}"
+        sleep 30
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete Target Groups
+    echo -ne "  ${GRAY}[4/12]${NC} Deleting Target Groups.......... "
+    for tg_name in "$SFU_TG_NAME" "$INGRESS_TG_NAME" "$EGRESS_TG_NAME"; do
+        TG_ARN=$(aws elbv2 describe-target-groups --region "$AWS_REGION" --names "$tg_name" \
+            --query 'TargetGroups[0].TargetGroupArn' --output text 2>/dev/null || echo "")
+        if [ -n "$TG_ARN" ] && [ "$TG_ARN" != "None" ]; then
+            aws elbv2 delete-target-group --region "$AWS_REGION" --target-group-arn "$TG_ARN" >/dev/null 2>&1 || true
+        fi
+    done
+    echo -e "${GREEN}DONE${NC}"
+
+    # Delete ACM Certificate
+    echo -ne "  ${GRAY}[5/12]${NC} Deleting SSL Certificate........ "
+    CERT_ARN=$(aws acm list-certificates --region "$AWS_REGION" \
+        --query "CertificateSummaryList[?DomainName=='${DOMAIN_NAME}'].CertificateArn | [0]" --output text 2>/dev/null || echo "")
+    if [ -n "$CERT_ARN" ] && [ "$CERT_ARN" != "None" ]; then
+        aws acm delete-certificate --region "$AWS_REGION" --certificate-arn "$CERT_ARN" >/dev/null 2>&1 || true
+        echo -e "${GREEN}DONE${NC}"
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete Redis EC2 Instance
+    echo -ne "  ${GRAY}[6/12]${NC} Deleting Redis Instance......... "
+    REDIS_INSTANCE_ID=$(aws ec2 describe-instances --region "$AWS_REGION" \
+        --filters "Name=tag:Name,Values=${NAME_PREFIX}-redis" "Name=instance-state-name,Values=running,pending,stopping,stopped" \
+        --query 'Reservations[0].Instances[0].InstanceId' --output text 2>/dev/null || echo "")
+    if [ -n "$REDIS_INSTANCE_ID" ] && [ "$REDIS_INSTANCE_ID" != "None" ]; then
+        aws ec2 terminate-instances --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID" >/dev/null 2>&1 || true
+        echo -e "${GREEN}DONE${NC}"
+        echo -e "  ${GRAY}      Waiting for Redis to terminate...${NC}"
+        aws ec2 wait instance-terminated --region "$AWS_REGION" --instance-ids "$REDIS_INSTANCE_ID" 2>/dev/null || true
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete IAM
+    echo -ne "  ${GRAY}[7/12]${NC} Deleting IAM Roles.............. "
+    for role in sfu ingress egress; do
+        aws iam remove-role-from-instance-profile --instance-profile-name "${NAME_PREFIX}-${role}-profile" --role-name "${NAME_PREFIX}-${role}-role" 2>/dev/null || true
+        aws iam delete-instance-profile --instance-profile-name "${NAME_PREFIX}-${role}-profile" 2>/dev/null || true
+        aws iam detach-role-policy --role-name "${NAME_PREFIX}-${role}-role" --policy-arn "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" 2>/dev/null || true
+        aws iam detach-role-policy --role-name "${NAME_PREFIX}-${role}-role" --policy-arn "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy" 2>/dev/null || true
+        aws iam detach-role-policy --role-name "${NAME_PREFIX}-${role}-role" --policy-arn "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly" 2>/dev/null || true
+        aws iam detach-role-policy --role-name "${NAME_PREFIX}-${role}-role" --policy-arn "arn:aws:iam::aws:policy/SecretsManagerReadWrite" 2>/dev/null || true
+        aws iam delete-role --role-name "${NAME_PREFIX}-${role}-role" 2>/dev/null || true
+    done
+    echo -e "${GREEN}DONE${NC}"
+
+    # Find VPC
+    VPC_ID=$(aws ec2 describe-vpcs --region "$AWS_REGION" \
+        --filters "Name=tag:Name,Values=${NAME_PREFIX}-vpc" \
+        --query 'Vpcs[0].VpcId' --output text 2>/dev/null || echo "")
+
+    # Delete Security Groups
+    echo -ne "  ${GRAY}[8/12]${NC} Deleting Security Groups........ "
+    if [ -n "$VPC_ID" ] && [ "$VPC_ID" != "None" ]; then
+        for sg_name in redis egress ingress sfu alb; do
+            SG_ID=$(aws ec2 describe-security-groups --region "$AWS_REGION" \
+                --filters "Name=vpc-id,Values=$VPC_ID" "Name=group-name,Values=${NAME_PREFIX}-${sg_name}-sg" \
+                --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null || echo "")
+            if [ -n "$SG_ID" ] && [ "$SG_ID" != "None" ]; then
+                aws ec2 delete-security-group --region "$AWS_REGION" --group-id "$SG_ID" >/dev/null 2>&1 || true
+            fi
+        done
+        echo -e "${GREEN}DONE${NC}"
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete NAT Gateway
+    echo -ne "  ${GRAY}[9/12]${NC} Deleting NAT Gateway............ "
+    if [ -n "$VPC_ID" ] && [ "$VPC_ID" != "None" ]; then
+        NAT_GW_ID=$(aws ec2 describe-nat-gateways --region "$AWS_REGION" \
+            --filter "Name=vpc-id,Values=$VPC_ID" "Name=state,Values=available,pending" \
+            --query 'NatGateways[0].NatGatewayId' --output text 2>/dev/null || echo "")
+        if [ -n "$NAT_GW_ID" ] && [ "$NAT_GW_ID" != "None" ]; then
+            aws ec2 delete-nat-gateway --region "$AWS_REGION" --nat-gateway-id "$NAT_GW_ID" >/dev/null 2>&1 || true
+            echo -e "${GREEN}DONE${NC}"
+            echo -e "  ${GRAY}      Waiting for NAT Gateway deletion...${NC}"
+            sleep 60
+        else
+            echo -e "${GRAY}SKIP${NC}"
+        fi
+
+        # Release EIP
+        EIP_ALLOC=$(aws ec2 describe-addresses --region "$AWS_REGION" \
+            --filters "Name=tag:Name,Values=${NAME_PREFIX}-nat-eip" \
+            --query 'Addresses[0].AllocationId' --output text 2>/dev/null || echo "")
+        if [ -n "$EIP_ALLOC" ] && [ "$EIP_ALLOC" != "None" ]; then
+            aws ec2 release-address --region "$AWS_REGION" --allocation-id "$EIP_ALLOC" >/dev/null 2>&1 || true
+        fi
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete Subnets
+    echo -ne "  ${GRAY}[10/12]${NC} Deleting Subnets............... "
+    if [ -n "$VPC_ID" ] && [ "$VPC_ID" != "None" ]; then
+        SUBNET_IDS=$(aws ec2 describe-subnets --region "$AWS_REGION" \
+            --filters "Name=vpc-id,Values=$VPC_ID" \
+            --query 'Subnets[*].SubnetId' --output text 2>/dev/null || echo "")
+        for subnet in $SUBNET_IDS; do
+            aws ec2 delete-subnet --region "$AWS_REGION" --subnet-id "$subnet" >/dev/null 2>&1 || true
+        done
+        echo -e "${GREEN}DONE${NC}"
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete Internet Gateway & Route Tables & VPC
+    echo -ne "  ${GRAY}[11/12]${NC} Deleting VPC & Network......... "
+    if [ -n "$VPC_ID" ] && [ "$VPC_ID" != "None" ]; then
+        # Delete IGW
+        IGW_ID=$(aws ec2 describe-internet-gateways --region "$AWS_REGION" \
+            --filters "Name=attachment.vpc-id,Values=$VPC_ID" \
+            --query 'InternetGateways[0].InternetGatewayId' --output text 2>/dev/null || echo "")
+        if [ -n "$IGW_ID" ] && [ "$IGW_ID" != "None" ]; then
+            aws ec2 detach-internet-gateway --region "$AWS_REGION" --internet-gateway-id "$IGW_ID" --vpc-id "$VPC_ID" >/dev/null 2>&1 || true
+            aws ec2 delete-internet-gateway --region "$AWS_REGION" --internet-gateway-id "$IGW_ID" >/dev/null 2>&1 || true
+        fi
+
+        # Delete custom route tables
+        RT_IDS=$(aws ec2 describe-route-tables --region "$AWS_REGION" \
+            --filters "Name=vpc-id,Values=$VPC_ID" \
+            --query 'RouteTables[?Associations[0].Main!=`true`].RouteTableId' --output text 2>/dev/null || echo "")
+        for rt in $RT_IDS; do
+            aws ec2 delete-route-table --region "$AWS_REGION" --route-table-id "$rt" >/dev/null 2>&1 || true
+        done
+
+        # Delete VPC
+        aws ec2 delete-vpc --region "$AWS_REGION" --vpc-id "$VPC_ID" >/dev/null 2>&1 || true
+        echo -e "${GREEN}DONE${NC}"
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Delete Route 53 Hosted Zone
+    echo -ne "  ${GRAY}[12/12]${NC} Deleting Route 53 Zone......... "
+    HOSTED_ZONE_ID=$(aws route53 list-hosted-zones-by-name --dns-name "${DOMAIN_NAME}." \
+        --query "HostedZones[?Name=='${DOMAIN_NAME}.'].Id | [0]" --output text 2>/dev/null || echo "")
+    if [ -n "$HOSTED_ZONE_ID" ] && [ "$HOSTED_ZONE_ID" != "None" ]; then
+        # Strip /hostedzone/ prefix if present
+        HOSTED_ZONE_ID=${HOSTED_ZONE_ID#/hostedzone/}
+
+        # Delete all non-NS/SOA records first
+        RECORDS=$(aws route53 list-resource-record-sets --hosted-zone-id "$HOSTED_ZONE_ID" \
+            --query "ResourceRecordSets[?Type != 'NS' && Type != 'SOA']" --output json 2>/dev/null || echo "[]")
+
+        RECORD_COUNT=$(echo "$RECORDS" | jq 'length' 2>/dev/null || echo "0")
+        if [ "$RECORD_COUNT" -gt 0 ]; then
+            CHANGE_BATCH=$(echo "$RECORDS" | jq '{Changes: [.[] | {Action: "DELETE", ResourceRecordSet: .}]}')
+            aws route53 change-resource-record-sets --hosted-zone-id "$HOSTED_ZONE_ID" \
+                --change-batch "$CHANGE_BATCH" >/dev/null 2>&1 || true
+            sleep 5
+        fi
+
+        aws route53 delete-hosted-zone --id "$HOSTED_ZONE_ID" >/dev/null 2>&1 || true
+        echo -e "${GREEN}DONE${NC}"
+    else
+        echo -e "${GRAY}SKIP${NC}"
+    fi
+
+    # Clear state file
+    rm -f "$STATE_FILE" 2>/dev/null || true
+
+    echo ""
+    echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
+    echo -e "${GREEN}│${NC}      ${BOLD}${WHITE}✓ DESTRUCTION COMPLETE${NC}                       ${GREEN}│${NC}"
+    echo -e "${GREEN}└──────────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "  ${GRAY}All ${PROJECT_NAME} infrastructure has been deleted.${NC}"
+    echo ""
+}
+
+# ============================================================================
+# HELP
+# ============================================================================
+
+# help_cmd <prefix> <command> <args> <line>...
+# Prints one command name (with "--" prefix in direct mode) and its explanation.
+help_cmd() {
+    local prefix="$1" name="$2" args="$3"; shift 3
+    if [ -n "$args" ]; then
+        echo -e "  ${CYAN}${prefix}${name}${NC} ${WHITE}${args}${NC}"
+    else
+        echo -e "  ${CYAN}${prefix}${name}${NC}"
+    fi
+    local line
+    for line in "$@"; do echo -e "      ${GRAY}${line}${NC}"; done
+}
+
+help_section() { echo ""; echo -e "  ${BOLD}${WHITE}$1${NC}"; echo -e "  ${GRAY}$(printf '─%.0s' $(seq 1 60))${NC}"; }
+
+# print_command_reference <prefix>
+# prefix is "" in the interactive shell and "--" for direct commands.
+print_command_reference() {
+    local p="$1"
+
+    help_section "SETUP (run in this order; every setup command is safe to re-run)"
+    help_cmd "$p" setup-domain "" \
+        "Creates the Route 53 hosted zone for DOMAIN_NAME and prints its nameservers." \
+        "Set those nameservers at your domain registrar. Skips if the zone exists."
+    help_cmd "$p" setup-network "" \
+        "Creates or reuses the VPC, internet gateway, 2 public + 2 private subnets," \
+        "NAT gateway (with Elastic IP) and route tables. Fixes missing routes and DNS settings."
+    help_cmd "$p" setup-security-groups "" \
+        "Creates or verifies the ALB, SFU, ingress, egress and Redis security groups" \
+        "and adds any missing firewall rules (never removes rules)."
+    help_cmd "$p" setup-iam "" \
+        "Creates or verifies the EC2 roles + instance profiles for SFU, ingress and egress" \
+        "(SSM access, CloudWatch agent, read secrets from SSM, pull images from ECR)."
+    help_cmd "$p" setup-redis "" \
+        "Launches Redis (t3.small) in private subnet 1, password stored in SSM." \
+        "If it exists: starts it if stopped, checks subnet, security group and password."
+    help_cmd "$p" setup-ssl "" \
+        "Requests an ACM certificate for DOMAIN_NAME and *.DOMAIN_NAME, validates it" \
+        "through Route 53 DNS and waits until it is ISSUED."
+    help_cmd "$p" setup-alb "" \
+        "Creates or verifies the load balancer, target groups, HTTPS/HTTP listeners," \
+        "whip./egress. routing rules, and DNS for sfu, whip, turn, egress (not the root domain)."
+    help_cmd "$p" setup-services "" \
+        "Builds SFU/ingress/egress images (amd64), pushes them to ECR, creates the LiveKit" \
+        "API key/secret in SSM (first run), launch templates and auto-scaling groups" \
+        "(SFU in public subnets, ingress/egress private). If groups exist, syncs size," \
+        "instance type, subnets and SFU config. Needs Docker; slow on ARM Macs."
+
+    help_section "STATUS CHECKS (read-only, report PASS/FAIL)"
+    help_cmd "$p" check-domain-status "" "Hosted zone exists and public DNS returns the AWS nameservers."
+    help_cmd "$p" check-network-status "" "10 checks: VPC, DNS hostnames, IGW, subnets, public IPs, Elastic IP, NAT, routes."
+    help_cmd "$p" check-security-groups-status "" "All 5 security groups exist."
+    help_cmd "$p" check-iam-status "" "All 3 roles and instance profiles exist."
+    help_cmd "$p" check-redis-status "" "Redis instance exists, is running, has a private IP, password is in SSM."
+    help_cmd "$p" check-ssl-status "" "Certificate exists, is ISSUED and covers *.DOMAIN_NAME."
+    help_cmd "$p" check-alb-status "" "Load balancer, 3 target groups, both listeners and both routing rules exist."
+    help_cmd "$p" check-services-status "" "ECR repos and auto-scaling groups exist, targets are healthy behind the ALB."
+
+    help_section "OPERATIONS"
+    help_cmd "$p" update-sfu-config "" \
+        "Re-renders the SFU LiveKit config from config.sh (e.g. WEBHOOK_URLS) into a new" \
+        "launch template version. No image rebuild. Follow with: ${p}rolling-refresh sfu"
+    help_cmd "$p" rolling-refresh "[sfu|ingress|egress|all] [min-healthy%]" \
+        "Replaces servers that aren't on the latest launch template. Default: all, 100%." \
+        "100% = zero downtime: a new server is launched and healthy before an old one is" \
+        "removed. Lower % replaces faster but drops capacity. Calls on a replaced SFU" \
+        "are disconnected and clients reconnect to another SFU."
+    help_cmd "$p" refresh-status "" "Progress (%) and status of the latest rolling refresh for each service."
+    help_cmd "$p" rebuild-deploy "" \
+        "Rebuilds and pushes all 3 images, then replaces every server with zero downtime" \
+        "so they pull the new images. Use after changing SFU/ingress/egress source code."
+
+    help_section "TESTING"
+    help_cmd "$p" test-cluster "" \
+        "Full multi-node test: cross-node joins, egress and ingress in every combination." \
+        "Needs LIVEKIT_API_KEY and LIVEKIT_API_SECRET in infra/scripts/.env."
+    help_cmd "$p" test-cluster-quick "" "Same as test-cluster but only the join tests (faster)."
+
+    help_section "DANGER"
+    help_cmd "$p" destroy "" \
+        "${RED}Deletes all infrastructure${GRAY}: services, ALB, certificate, Redis, IAM, security" \
+        "groups, network and the whole Route 53 zone (every DNS record in it)." \
+        "Asks you to type 'yes' first."
+}
+
+print_help() {
+    print_command_reference ""
+
+    help_section "SHELL"
+    help_cmd "" "help" "" "Show this help (also: h, ?)."
+    help_cmd "" "clear" "" "Clear the screen (also: cls)."
+    help_cmd "" "exit" "" "Leave the CLI (also: quit, q)."
+    echo ""
+    echo -e "  ${GRAY}Settings (region, domain, sizes, WEBHOOK_URLS) live in config.sh.${NC}"
+    echo -e "  ${GRAY}Run any command directly with a -- prefix, e.g. ./avirrav --check-network-status${NC}"
+    echo ""
+}
+
+print_cli_help() {
+    print_banner
+    echo -e "  ${BOLD}USAGE${NC}"
+    echo -e "  ${WHITE}./avirrav${NC}                 Start the interactive CLI (type 'help' inside it)"
+    echo -e "  ${WHITE}./avirrav --<command>${NC}     Run one command and exit"
+    echo -e "  ${WHITE}./avirrav --help${NC}          Show this help (also: -h)"
+    print_command_reference "--"
+    echo ""
+    echo -e "  ${GRAY}Settings (region, domain, sizes, WEBHOOK_URLS) live in config.sh.${NC}"
+    echo ""
+}
+
+# do_test_cluster [--quick]
+do_test_cluster() {
+    load_config
+    if [ -f ".env" ]; then
+        set -a; source .env; set +a
+    fi
+    export LIVEKIT_URL="${LIVEKIT_URL:-https://sfu.${DOMAIN_NAME}}"
+    if [ -z "$LIVEKIT_API_KEY" ] || [ -z "$LIVEKIT_API_SECRET" ]; then
+        echo "API credentials not found. Create infra/scripts/.env with:"
+        echo "  LIVEKIT_URL=https://sfu.${DOMAIN_NAME}"
+        echo "  LIVEKIT_API_KEY=your-key"
+        echo "  LIVEKIT_API_SECRET=your-secret"
+        return 1
+    fi
+    echo "Using: $LIVEKIT_URL"
+    ./test-cluster.sh "$@"
+}
+
+# ============================================================================
+# INTERACTIVE SHELL
+# ============================================================================
+
+run_command() {
+    local cmd="$1" rc
+    case "$cmd" in
+        exit|quit|q)                 echo -e "  ${GRAY}Goodbye!${NC}"; echo ""; exit 0 ;;
+    esac
+    # Each command runs in a subshell with exit-on-error, so a failing AWS call
+    # stops that command (instead of carrying on with empty IDs) while the
+    # interactive shell itself keeps running.
+    set +e
+    ( set -e; dispatch_command "$cmd" )
+    rc=$?
+    if [ $rc -ne 0 ]; then
+        echo ""
+        echo -e "  ${CROSS} ${RED}'$cmd' stopped because a step failed (exit $rc). Fix the error above and re-run it.${NC}"
+        echo ""
+    fi
+    set -e
+}
+
+dispatch_command() {
+    local cmd="$1"
+    case "$cmd" in
+        setup-domain)                do_setup_dns ;;
+        check-domain-status)         do_check_domain_status ;;
+        setup-network)               do_setup_network ;;
+        check-network-status)        do_check_network_status ;;
+        setup-security-groups)       do_setup_security_groups ;;
+        check-security-groups-status) do_check_security_groups_status ;;
+        setup-iam)                   do_setup_iam ;;
+        check-iam-status)            do_check_iam_status ;;
+        setup-redis)                 do_setup_redis ;;
+        check-redis-status)          do_check_redis_status ;;
+        setup-ssl)                   do_setup_ssl ;;
+        check-ssl-status)            do_check_ssl_status ;;
+        setup-alb)                   do_setup_alb ;;
+        check-alb-status)            do_check_alb_status ;;
+        setup-services)              do_setup_services ;;
+        check-services-status)       do_check_services_status ;;
+        rebuild-deploy)              do_rebuild_deploy ;;
+        rolling-refresh)             do_rolling_refresh "" "all" "100" ;;
+        update-sfu-config)           do_update_sfu_config ;;
+        test-cluster)                do_test_cluster ;;
+        test-cluster-quick)          do_test_cluster --quick ;;
+        rolling-refresh\ *)          do_rolling_refresh "" ${cmd#rolling-refresh } ;;
+        refresh-status)              do_refresh_status ;;
+        destroy)                     do_destroy ;;
+        help|h|\?)                   print_help ;;
+        clear|cls)                   clear; print_banner ;;
+        "")                          ;; # empty input, just show prompt again
+        *)                           echo -e "  ${RED}Unknown command:${NC} $cmd"; echo -e "  ${GRAY}Type 'help' for available commands${NC}"; echo "" ;;
+    esac
+}
+
+interactive_shell() {
+    print_banner
+    load_config
+
+    echo -e "  ${GRAY}Type 'help' for commands, 'exit' to quit${NC}"
+    echo ""
+
+    while true; do
+        echo -ne "${PURPLE}avirrav${NC} ${CYAN}❯${NC} "
+        read -r cmd
+
+        # Handle Ctrl+C gracefully
+        if [ $? -ne 0 ]; then
+            echo ""
+            echo -e "  ${GRAY}Goodbye!${NC}"
+            echo ""
+            exit 0
+        fi
+
+        # Trim whitespace
+        cmd=$(echo "$cmd" | xargs)
+
+        run_command "$cmd"
+    done
+}
+
+# ============================================================================
+# MAIN
+# ============================================================================
+
+case "${1:-}" in
+    --setup-domain)                print_banner; do_setup_dns ;;
+    --check-domain-status)         print_banner; do_check_domain_status ;;
+    --setup-network)               print_banner; do_setup_network ;;
+    --check-network-status)        print_banner; do_check_network_status ;;
+    --setup-security-groups)       print_banner; do_setup_security_groups ;;
+    --check-security-groups-status) print_banner; do_check_security_groups_status ;;
+    --setup-iam)                   print_banner; do_setup_iam ;;
+    --check-iam-status)            print_banner; do_check_iam_status ;;
+    --setup-redis)                 print_banner; do_setup_redis ;;
+    --check-redis-status)          print_banner; do_check_redis_status ;;
+    --setup-ssl)                   print_banner; do_setup_ssl ;;
+    --check-ssl-status)            print_banner; do_check_ssl_status ;;
+    --setup-alb)                   print_banner; do_setup_alb ;;
+    --check-alb-status)            print_banner; do_check_alb_status ;;
+    --setup-services)              print_banner; do_setup_services ;;
+    --check-services-status)       print_banner; do_check_services_status ;;
+    --rebuild-deploy)              print_banner; do_rebuild_deploy ;;
+    --rolling-refresh)             print_banner; do_rolling_refresh "$@" ;;
+    --refresh-status)              print_banner; do_refresh_status ;;
+    --update-sfu-config)           print_banner; do_update_sfu_config ;;
+    --destroy)                     print_banner; do_destroy ;;
+    --test-cluster)                print_banner; do_test_cluster ;;
+    --test-cluster-quick)          print_banner; do_test_cluster --quick ;;
+    --help|-h)                     print_cli_help ;;
+    "")                            interactive_shell ;;
+    *) echo "Unknown: $1. Run --help"; exit 1 ;;
+esac

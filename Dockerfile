@@ -5,7 +5,6 @@
 # We want to cache this expensive layer. If package.json/lockfile
 # don't change, Docker reuses this cached layer on every rebuild.
 FROM node:20-alpine AS deps
-RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 # Install pnpm globally (pinned version for deterministic builds)
@@ -38,7 +37,6 @@ RUN pnpm --version && \
 #   2. Include only the node_modules actually used at runtime
 # This means the final runner image does NOT need node_modules at all.
 FROM node:20-alpine AS builder
-RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 RUN npm install -g pnpm@12.6.0

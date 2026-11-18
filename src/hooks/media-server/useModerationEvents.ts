@@ -91,14 +91,12 @@ export function useModerationEvents(room: Room) {
       if (!prevCanCam && canCam) {
         toast.success("You can now share your camera!", {
           id: "panel-camera-granted",
-          duration: 5000,
         });
       }
       if (!prevCanMic && canMic && !prevCanCam) {
         // Only show mic toast if camera wasn't also granted (avoid double toast)
         toast.success("You can now use your microphone!", {
           id: "panel-mic-granted",
-          duration: 5000,
         });
       }
 

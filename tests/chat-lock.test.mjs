@@ -58,41 +58,76 @@ function slowModeRequest(token, body = { seconds: 10 }) {
 }
 
 test("chat lock rejects forged, cross-room, non-admin and malformed requests", async () => {
-  for (const [token, body, status] of [
-    [await credential("room-b"), { chatEnabled: false }, 401],
-    [await credential("room-a", false), { chatEnabled: false }, 403],
-    [await credential("room-a", true, "wrong-secret"), { chatEnabled: false }, 401],
-    [await credential(), { chatEnabled: "false" }, 400],
-    [await credential(), { chatEnabled: false, roomId: "room-b" }, 400],
-  ])
-    assert.equal((await chatLockHandler(request(token, body))).status, status);
-});
-
-test("even an admin grant requires current saved host membership", async () => {
-  for (const role of ["co_host", "panelist", "participant", null]) {
-    const stub = mock.method(RoomMember, "findOne", async () => (role ? { role } : null));
-    try {
-      assert.equal((await chatLockHandler(request(await credential()))).status, 403);
-    } finally {
-      stub.mock.restore();
+  // Authorization reads the caller's saved role, so every case needs one.
+  let savedRole = "host";
+  const stub = mock.method(RoomMember, "findOne", async () => ({ role: savedRole }));
+  try {
+    for (const [token, body, role, status] of [
+      [await credential("room-b"), { chatEnabled: false }, "host", 401],
+      [await credential("room-a", true, "wrong-secret"), { chatEnabled: false }, "host", 401],
+      [await credential("room-a", true), { chatEnabled: false }, "participant", 403],
+      [await credential(), { chatEnabled: "false" }, "host", 400],
+      [await credential(), { chatEnabled: false, roomId: "room-b" }, "host", 400],
+    ]) {
+      savedRole = role;
+      assert.equal((await chatLockHandler(request(token, body))).status, status);
     }
+  } finally {
+    stub.mock.restore();
   }
 });
 
-test("slow mode rejects non-admin, non-host and out-of-range changes", async () => {
-  assert.equal(
-    (await chatSlowModeHandler(slowModeRequest(await credential("room-a", false)))).status,
-    403,
-  );
-  assert.equal(
-    (await chatSlowModeHandler(slowModeRequest(await credential(), { seconds: 301 }))).status,
-    400,
-  );
-  const stub = mock.method(RoomMember, "findOne", async () => ({ role: "co_host" }));
+test("chat lock authorization follows the saved role, not the token's roomAdmin grant", async () => {
+  // Mid-meeting co-hosts keep a token with roomAdmin: false; demoted admins
+  // may still hold roomAdmin: true. The saved RoomMember role decides.
+  const ended = mock.method(ConferenceRoomDao, "getConferenceRoom", async () => ({
+    status: "ended",
+  }));
+  try {
+    for (const [role, tokenAdmin, status] of [
+      ["co_host", false, 409], // authorized; stops at "meeting not active"
+      ["host", false, 409],
+      ["panelist", true, 403],
+      ["participant", true, 403],
+      [null, true, 403],
+    ]) {
+      const stub = mock.method(RoomMember, "findOne", async () => (role ? { role } : null));
+      try {
+        assert.equal(
+          (await chatLockHandler(request(await credential("room-a", tokenAdmin)))).status,
+          status,
+          `${role} with roomAdmin=${tokenAdmin}`,
+        );
+      } finally {
+        stub.mock.restore();
+      }
+    }
+  } finally {
+    ended.mock.restore();
+  }
+});
+
+test("slow mode allows co-hosts and rejects non-admins and out-of-range changes", async () => {
+  const ended = mock.method(ConferenceRoomDao, "getConferenceRoom", async () => ({
+    status: "ended",
+  }));
+  let savedRole = "participant";
+  const stub = mock.method(RoomMember, "findOne", async () => ({ role: savedRole }));
   try {
     assert.equal((await chatSlowModeHandler(slowModeRequest(await credential()))).status, 403);
+    savedRole = "host";
+    assert.equal(
+      (await chatSlowModeHandler(slowModeRequest(await credential(), { seconds: 301 }))).status,
+      400,
+    );
+    savedRole = "co_host";
+    assert.equal(
+      (await chatSlowModeHandler(slowModeRequest(await credential("room-a", false)))).status,
+      409,
+    );
   } finally {
     stub.mock.restore();
+    ended.mock.restore();
   }
 });
 
@@ -203,16 +238,18 @@ test("sendMessage checks current room metadata even if the hook was created befo
       return null;
     }
     renderToStaticMarkup(React.createElement(Harness));
+    // Hosts and co-hosts bypass the chat lock.
+    const admin = role === "host" || role === "co_host";
     room.metadata = '{"chatEnabled":false}';
-    assert.equal(await chat.sendMessage("locked"), role === "host");
-    assert.equal(publishes, role === "host" ? 1 : 0);
+    assert.equal(await chat.sendMessage("locked"), admin);
+    assert.equal(publishes, admin ? 1 : 0);
     room.metadata = '{"chatEnabled":true}';
     assert.equal(await chat.sendMessage("open"), true);
-    assert.equal(publishes, role === "host" ? 2 : 1);
+    assert.equal(publishes, admin ? 2 : 1);
   }
 });
 
-test("host-only messages target every host and exclude co-hosts and participants", async () => {
+test("hosts-only messages target every host and co-host and exclude participants", async () => {
   let chat;
   let published;
   const remote = (identity, role) => ({
@@ -246,9 +283,11 @@ test("host-only messages target every host and exclude co-hosts and participants
   assert.equal(await chat.sendMessage("private", "host"), true);
   assert.deepEqual(published.options, {
     reliable: true,
-    destinationIdentities: ["host-one", "host-two"],
+    destinationIdentities: ["host-one", "co-host", "host-two"],
   });
-  assert.deepEqual(published.data.payload, { text: "private", recipient: "host" });
+  assert.equal(published.data.payload.text, "private");
+  assert.equal(published.data.payload.recipient, "host");
+  assert.match(published.data.payload.id, /^[A-Za-z0-9_-]{6,40}$/);
 });
 
 test("host-only message is not published when no host is connected", async () => {
@@ -276,8 +315,9 @@ test("host-only message is not published when no host is connected", async () =>
   assert.equal(publishes, 0);
 });
 
-test("slow mode blocks repeated participant messages and exempts the host", async () => {
-  for (const role of ["participant", "host"]) {
+test("slow mode blocks repeated participant messages and exempts hosts and co-hosts", async () => {
+  for (const role of ["participant", "host", "co_host"]) {
+    const admin = role !== "participant";
     useMeetingStore.setState({ lastChatSentAt: 0 });
     let chat;
     let publishes = 0;
@@ -300,8 +340,8 @@ test("slow mode blocks repeated participant messages and exempts the host", asyn
     }
     renderToStaticMarkup(React.createElement(Harness));
     assert.equal(await chat.sendMessage("first"), true);
-    assert.equal(await chat.sendMessage("second"), role === "host");
-    assert.equal(publishes, role === "host" ? 2 : 1);
+    assert.equal(await chat.sendMessage("second"), admin);
+    assert.equal(publishes, admin ? 2 : 1);
   }
 });
 
@@ -330,4 +370,40 @@ test("the same reaction can be sent repeatedly without a cooldown", async () => 
   await Promise.all([chat.sendReaction("👏"), chat.sendReaction("👏"), chat.sendReaction("👏")]);
   assert.equal(publishes, 3);
   assert.equal(localReactions, 3);
+});
+
+test("every client stores a chat message under the same id, so delete-for-everyone matches", async () => {
+  const { chatMessageKey } = await import("../src/hooks/media-server/useChat.ts");
+  useMeetingStore.setState({ chatMessages: [] });
+  let chat;
+  let published;
+  const room = {
+    state: ConnectionState.Connected,
+    metadata: "{}",
+    localParticipant: {
+      identity: "alice",
+      name: "Alice",
+      metadata: JSON.stringify({ participant: { role: "participant" } }),
+      publishData: async (data) => {
+        published = JSON.parse(new TextDecoder().decode(data));
+      },
+    },
+    remoteParticipants: new Map(),
+  };
+  function Harness() {
+    chat = useChat(room);
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+  assert.equal(await chat.sendMessage("hello"), true);
+  const id = published.payload.id;
+  assert.match(id, /^[A-Za-z0-9_-]{6,40}$/, "the sender shares the message id");
+  const stored = useMeetingStore.getState().chatMessages.at(-1);
+  // Receivers store chatMessageKey(sender, payload.id); the sender does too.
+  assert.equal(stored.id, chatMessageKey("alice", id));
+  // Deleting by that key removes it, as a co-host's broadcast does on every client.
+  useMeetingStore.getState().deleteChatMessage(chatMessageKey("alice", id));
+  assert.equal(useMeetingStore.getState().chatMessages.length, 0);
+  // Two senders using the same raw id never collide.
+  assert.notEqual(chatMessageKey("alice", id), chatMessageKey("mallory", id));
 });

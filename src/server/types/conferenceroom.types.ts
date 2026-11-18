@@ -4,6 +4,18 @@ export enum ConferenceRoomType {
   Webinar = "webinar",
   Meeting = "meet",
 }
+
+export enum JoinType {
+  Registered = "registered",
+  Anonymous = "anonymous",
+}
+
+export enum RegistrationMethod {
+  Google = "google",
+  Phone = "phone",
+  Either = "either",
+}
+
 export enum StatusType {
   Scheduled = "scheduled",
   Active = "active",
@@ -15,27 +27,41 @@ export interface IConferenceRoom {
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType;
+  registrationMethod?: RegistrationMethod;
   startedAt: Date | null;
   endedAt: Date | null;
   passcode: string | null;
   isRecording: boolean;
   isTranscription: boolean;
+  createdBy?: string; // User ID for meet/webinar type
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 export interface IConferenceRoomDocument extends Document {
   roomId: string;
   roomCode: string;
   status: StatusType;
   type: ConferenceRoomType;
+  joinType?: JoinType;
+  registrationMethod?: RegistrationMethod;
   startedAt: Date | null;
   endedAt: Date | null;
   passcode: string | null;
   isRecording: boolean;
   isTranscription: boolean;
+  createdBy?: string; // User ID for meet/webinar type
   createdAt: Date;
   updatedAt: Date;
 }
-
-export type RecordingStatus = "starting" | "recording" | "completed" | "failed" | "aborted";
+export enum RecordingStatus {
+  STARTING = "starting",
+  RECORDING = "recording",
+  ENDING = "ending",
+  COMPLETED = "completed",
+  FAILED = "failed",
+  ABORTED = "aborted",
+}
 
 export interface IRecordingFileResult {
   filename: string;

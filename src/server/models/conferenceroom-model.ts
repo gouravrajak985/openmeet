@@ -3,6 +3,8 @@ import { config } from "../utils/config";
 import {
   ConferenceRoomType,
   IConferenceRoomDocument,
+  JoinType,
+  RegistrationMethod,
   StatusType,
 } from "../types/conferenceroom.types";
 
@@ -34,6 +36,16 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
       enum: Object.values(ConferenceRoomType),
       default: ConferenceRoomType.Meeting,
     },
+    joinType: {
+      type: String,
+      enum: Object.values(JoinType),
+      default: null,
+    },
+    registrationMethod: {
+      type: String,
+      enum: Object.values(RegistrationMethod),
+      default: null,
+    },
     isRecording: {
       type: Boolean,
       default: false,
@@ -49,6 +61,11 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
     endedAt: {
       type: Date,
       default: null,
+    },
+    createdBy: {
+      type: String,
+      default: null,
+      index: true,
     },
   },
   {

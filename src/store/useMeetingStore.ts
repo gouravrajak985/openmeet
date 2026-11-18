@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 // Shape returned by GET /api/server/[sessionId]/details (dates arrive as ISO strings)
 export type ChatRecipient = "everyone" | "host";
+/** Why the local user is no longer in the room; drives the page shown after it. */
+export type MeetingExitReason = "ended" | "removed" | "left" | "lost";
 
 export enum StatusType {
   Scheduled = "scheduled",
@@ -13,6 +15,8 @@ interface PublicMeetDetails {
   roomCode: string;
   status: StatusType;
   type: string;
+  joinType?: string | null;
+  registrationMethod?: string | null;
   isRecording: boolean;
   isTranscription: boolean;
   hasPasscode: boolean;
@@ -58,10 +62,13 @@ interface MeetingState {
   lastChatSentAt: number;
   setLastChatSentAt: (timestamp: number) => void;
 
+  // Set once the local user leaves the room (null while in it)
+  exitReason: MeetingExitReason | null;
+  setExitReason: (reason: MeetingExitReason | null) => void;
+
   // Layout Options
   layoutMode: "grid" | "spotlight" | "sidebar" | "presenter" | "content-first" | "pip";
   pinnedParticipantIds: string[];
-  videoEnhancement: boolean;
 
   // Sync state from LiveKit events
   chatMessages: ChatMessage[];
@@ -83,7 +90,9 @@ interface MeetingState {
   toggleSidebar: (panel: "chat" | "participants" | "settings" | null) => void;
   toggleCamera: () => void;
   toggleMicrophone: () => void;
-  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp">) => void;
+  /** `id` must be the same on every client (see useChat) so deletes apply everywhere. */
+  addChatMessage: (msg: Omit<ChatMessage, "id" | "timestamp"> & { id?: string }) => void;
+  deleteChatMessage: (messageId: string) => void;
   clearChat: () => void;
   addRaisedHand: (identity: string) => void;
   removeRaisedHand: (identity: string) => void;
@@ -94,7 +103,6 @@ interface MeetingState {
   ) => void;
   togglePinParticipant: (identity: string) => void;
   clearPins: () => void;
-  setVideoEnhancement: (enabled: boolean) => void;
   resetMeetingStore: () => void;
 }
 
@@ -128,10 +136,15 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   setLastChatSentAt: (timestamp) => set({ lastChatSentAt: timestamp }),
   captionsEnabled: false,
 
+  exitReason: null,
+  // The first reason wins: ending or leaving locally is recorded before the
+  // disconnect event, which would otherwise report a generic reason.
+  setExitReason: (reason) =>
+    set((state) => ({ exitReason: reason === null ? null : (state.exitReason ?? reason) })),
+
   // Layout Options defaults
   layoutMode: "grid",
   pinnedParticipantIds: [],
-  videoEnhancement: false,
 
   // Event sync states defaults
   chatMessages: [],
@@ -154,9 +167,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
           if (cached) {
             savedMessages = JSON.parse(cached);
           }
-        } catch (e) {
-          console.error("Error loading chat from localStorage", e);
-        }
+        } catch (e) {}
       }
       return { roomId, token, chatMessages: savedMessages };
     }),
@@ -181,30 +192,36 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     set((state) => {
       const newMsg: ChatMessage = {
         ...msg,
-        id: Math.random().toString(36).substring(2, 9),
+        id: msg.id ?? Math.random().toString(36).substring(2, 9),
         timestamp: Date.now(),
       };
       const newMessages = [...state.chatMessages, newMsg];
       if (state.roomId && typeof window !== "undefined") {
         try {
           localStorage.setItem(`chat_messages_${state.roomId}`, JSON.stringify(newMessages));
-        } catch (e) {
-          console.error("Error saving chat to localStorage", e);
-        }
+        } catch (e) {}
       }
       return {
         chatMessages: newMessages,
         unreadChatCount: state.activeSidebar === "chat" ? 0 : state.unreadChatCount + 1,
       };
     }),
+  deleteChatMessage: (messageId) =>
+    set((state) => {
+      const newMessages = state.chatMessages.filter((msg) => msg.id !== messageId);
+      if (state.roomId && typeof window !== "undefined") {
+        try {
+          localStorage.setItem(`chat_messages_${state.roomId}`, JSON.stringify(newMessages));
+        } catch (e) {}
+      }
+      return { chatMessages: newMessages };
+    }),
   clearChat: () =>
     set((state) => {
       if (state.roomId && typeof window !== "undefined") {
         try {
           localStorage.removeItem(`chat_messages_${state.roomId}`);
-        } catch (e) {
-          console.error("Error clearing chat from localStorage", e);
-        }
+        } catch (e) {}
       }
       return { chatMessages: [], unreadChatCount: 0 };
     }),
@@ -235,7 +252,6 @@ export const useMeetingStore = create<MeetingState>((set) => ({
         : [...state.pinnedParticipantIds, identity],
     })),
   clearPins: () => set({ pinnedParticipantIds: [] }),
-  setVideoEnhancement: (enabled) => set({ videoEnhancement: enabled }),
   resetMeetingStore: () =>
     set({
       roomId: "",
@@ -257,6 +273,6 @@ export const useMeetingStore = create<MeetingState>((set) => ({
       transcriptions: {},
       layoutMode: "grid",
       pinnedParticipantIds: [],
-      videoEnhancement: false,
+      exitReason: null,
     }),
 }));

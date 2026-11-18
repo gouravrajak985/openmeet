@@ -10,7 +10,7 @@ import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
 import { ParticipantRole } from "@/types/roles";
 import { isAdminRole, participantPermissions } from "@/server/services/livekit/participant-grants";
-import { verifyRoomToken } from "@/server/services/livekit/verify-room-token";
+import { requireRoomAdmin } from "@/server/services/livekit/room-admin";
 import { AuthenticatedRequest } from "@/server/types/auth.types";
 
 const identitySchema = z.string().min(1).max(256);
@@ -23,27 +23,39 @@ const schema = z.discriminatedUnion("kind", [
       revoke: z.boolean().optional(),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("cohost"),
+      identity: identitySchema,
+      promote: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("chat"),
+      identity: identitySchema,
+      block: z.boolean(),
+    })
+    .strict(),
 ]);
 
 export async function updateParticipantAccess(
   request: AuthenticatedRequest,
-  kind: "panel" | "microphone",
+  kind: "panel" | "microphone" | "cohost" | "chat",
 ) {
   let actor = "";
   let target = "";
   let roomId = "";
   try {
+    // Extract the room ID from the URL path. The room ID is expected to be the fourth segment of the path.
     roomId = request.nextUrl.pathname.split("/")[3] || "";
-
+    // Extract the room token from the Authorization header. The token is expected to be in the format "Bearer <token>".
     const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
-
     if (!token) throw new ApiError("Room token required", 401);
-
-    const verified = await verifyRoomToken(token, roomId);
-
+    // Verify the room token to ensure the request is authorized for the specified room.
+    // Authorized by the caller's current role, so mid-meeting co-hosts work.
+    const verified = await requireRoomAdmin(token, roomId, "Host or co-host permission required");
     actor = verified.identity;
-
-    if (!verified.roomAdmin) throw new ApiError("Room admin permission required", 403);
 
     const body = await request.json().catch(() => null);
 
@@ -76,9 +88,17 @@ export async function updateParticipantAccess(
       );
     }
 
-    await dbConnect();
-    const caller = await RoomMember.findOne({ roomId, identity: actor });
+    // Only hosts can promote/demote co-hosts
+    if (kind === "cohost") {
+      const callerMember = await RoomMember.findOne({ roomId, identity: actor });
+      if (!callerMember || callerMember.role !== ParticipantRole.HOST) {
+        throw new ApiError("Only the host can promote or demote co-hosts", 403);
+      }
+    }
 
+    await dbConnect();
+
+    const caller = await RoomMember.findOne({ roomId, identity: actor });
     if (!caller || !isAdminRole(caller.role)) {
       throw new ApiError("Current admin membership required; rejoin the room", 403);
     }
@@ -90,6 +110,16 @@ export async function updateParticipantAccess(
     if (kind === "panel" && isAdminRole(member.role))
       throw new ApiError("Cannot change an admin's role with panel controls", 403);
 
+    if (kind === "cohost" && member.role === ParticipantRole.HOST)
+      throw new ApiError("Cannot change the host's role", 403);
+
+    // Chat blocks follow the remove rule: never the host, and only the host
+    // may block a co-host.
+    if (kind === "chat" && isAdminRole(member.role)) {
+      if (member.role === ParticipantRole.HOST || caller.role !== ParticipantRole.HOST)
+        throw new ApiError("Only the host can block a co-host from chat", 403);
+    }
+
     const service = new RoomServiceClient(
       config.LIVEKIT_URL.replace(/^wss:/, "https:").replace(/^ws:/, "http:"),
       config.LIVEKIT_API_KEY,
@@ -100,31 +130,35 @@ export async function updateParticipantAccess(
     await service.getParticipant(roomId, actor);
     await service.getParticipant(roomId, identity);
     const lockUntil = new Date(Date.now() + 60000);
-    const role =
-      parsed.data.kind === "panel"
-        ? parsed.data.onPanel
-          ? ParticipantRole.PANELIST
-          : ParticipantRole.PARTICIPANT
-        : member.role;
+    let role = member.role;
+    if (parsed.data.kind === "panel") {
+      role = parsed.data.onPanel ? ParticipantRole.PANELIST : ParticipantRole.PARTICIPANT;
+    } else if (parsed.data.kind === "cohost") {
+      role = parsed.data.promote ? ParticipantRole.CO_HOST : ParticipantRole.PARTICIPANT;
+    }
     const microphoneUpdate =
       parsed.data.kind === "microphone"
         ? { microphoneAllowed: parsed.data.revoke !== true, lockUntil }
         : undefined;
+    const chatUpdate =
+      parsed.data.kind === "chat" ? { chatBlocked: parsed.data.block, lockUntil } : undefined;
     const locked = await RoomMember.findOneAndUpdate(
       { roomId, identity, role: member.role, lockUntil: { $lte: new Date() } },
       {
-        $set: microphoneUpdate ?? { role, lockUntil },
+        $set: microphoneUpdate ?? chatUpdate ?? { role, lockUntil },
       },
       { new: true },
     );
     if (!locked) throw new ApiError("Another permission change is in progress; retry shortly", 409);
     const microphoneAllowed = locked.microphoneAllowed === true;
+    const chatAllowed = locked.chatBlocked !== true;
     try {
       await service.updateParticipant(roomId, identity, {
         permission: participantPermissions(
           role,
           room.type === ConferenceRoomType.Webinar,
           microphoneAllowed,
+          chatAllowed,
         ),
         metadata: JSON.stringify({
           roomId,
@@ -150,6 +184,7 @@ export async function updateParticipantAccess(
       target,
       role,
       microphoneAllowed,
+      chatAllowed,
       kind,
     });
     return ApiResponse.success({ identity, role, microphoneAllowed });

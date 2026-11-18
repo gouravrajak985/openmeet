@@ -1,6 +1,6 @@
 {
   "name": "sherymeet-sdk",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Embed SheryMeet video conferences in any website",
   "author": "SheryMeet",
   "license": "MIT",
@@ -46,7 +46,7 @@
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
-    "tsup": "^8.0.0",
+    "tsup": "^8.5.1",
     "typescript": "^5.0.0"
   }
 }

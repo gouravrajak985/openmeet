@@ -1,115 +1,108 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Room, RoomEvent, Participant, RemoteParticipant } from "livekit-client";
-import { toast } from "sonner";
 
+/**
+ * Room participants as React state.
+ *
+ * LiveKit fires many events per participant (connected, track published,
+ * subscribed, muted, metadata...). When dozens of people join at once, a
+ * setState per event re-rendered the whole room hundreds of times a second.
+ * All events are coalesced into at most one update per animation frame.
+ * Join/leave are not announced with toasts: in large rooms they flooded the
+ * screen and cost a render each.
+ */
 export function useParticipants(room: Room | null) {
   const [localParticipant, setLocalParticipant] = useState(room?.localParticipant || null);
   const [remoteParticipants, setRemoteParticipants] = useState<RemoteParticipant[]>([]);
   const [activeSpeaker, setActiveSpeaker] = useState<Participant | null>(null);
 
-  // Forces a state refresh when track states or subscriptions change
+  // Bumped (at most once per frame) when track states or subscriptions change.
   const [updateKey, setUpdateKey] = useState(0);
-  const forceUpdate = useCallback(() => setUpdateKey((k) => k + 1), []);
 
-  const updateParticipantsList = useCallback(() => {
-    if (!room) {
-      setLocalParticipant(null);
-      setRemoteParticipants([]);
-      return;
+  const frameRef = useRef<number | null>(null);
+  const listDirtyRef = useRef(false);
+
+  const flush = useCallback(() => {
+    frameRef.current = null;
+    if (!room) return;
+    if (listDirtyRef.current) {
+      listDirtyRef.current = false;
+      setLocalParticipant(room.localParticipant);
+      setRemoteParticipants(Array.from(room.remoteParticipants.values()));
     }
-    setLocalParticipant(room.localParticipant);
-    setRemoteParticipants(Array.from(room.remoteParticipants.values()));
+    setUpdateKey((k) => k + 1);
   }, [room]);
 
+  /** Schedule one coalesced update; `listChanged` refreshes the participant list too. */
+  const schedule = useCallback(
+    (listChanged = false) => {
+      if (listChanged) listDirtyRef.current = true;
+      if (frameRef.current !== null) return;
+      frameRef.current =
+        typeof requestAnimationFrame === "function"
+          ? requestAnimationFrame(flush)
+          : (setTimeout(flush, 16) as unknown as number);
+    },
+    [flush],
+  );
+
   useEffect(() => {
-    if (!room) return;
+    if (!room) {
+      Promise.resolve().then(() => {
+        setLocalParticipant(null);
+        setRemoteParticipants([]);
+      });
+      return;
+    }
 
-    // Defer the initial participants list load to a microtask to avoid synchronous setState inside the effect body.
-    Promise.resolve().then(() => {
-      updateParticipantsList();
-    });
+    schedule(true);
 
-    const handleParticipantConnected = (p: RemoteParticipant) => {
-      updateParticipantsList();
-      toast.info(`${p.name || p.identity} joined the room`);
+    const onListChange = () => schedule(true);
+    const onTrackChange = () => schedule(false);
+
+    // Active speaker changes several times a second; only update when it differs.
+    let lastSpeaker: string | null = null;
+    const onActiveSpeakers = (speakers: Participant[]) => {
+      const next = speakers[0] ?? null;
+      const id = next?.identity ?? null;
+      if (id === lastSpeaker) return;
+      lastSpeaker = id;
+      setActiveSpeaker(next);
     };
 
-    const handleParticipantDisconnected = (p: RemoteParticipant) => {
-      updateParticipantsList();
-      toast.info(`${p.name || p.identity} left the room`);
-    };
+    const listEvents = [
+      RoomEvent.ParticipantConnected,
+      RoomEvent.ParticipantDisconnected,
+      RoomEvent.LocalTrackPublished,
+      RoomEvent.LocalTrackUnpublished,
+    ] as const;
+    const trackEvents = [
+      RoomEvent.ParticipantPermissionsChanged,
+      RoomEvent.ParticipantMetadataChanged,
+      RoomEvent.TrackSubscribed,
+      RoomEvent.TrackUnsubscribed,
+      RoomEvent.TrackMuted,
+      RoomEvent.TrackUnmuted,
+      RoomEvent.TrackPublished,
+      RoomEvent.TrackUnpublished,
+      RoomEvent.TrackSubscriptionStatusChanged,
+    ] as const;
 
-    const handleTrackSubscribed = () => {
-      forceUpdate();
-    };
-
-    const handleTrackUnsubscribed = () => {
-      forceUpdate();
-    };
-
-    const handleTrackMuted = () => {
-      forceUpdate();
-    };
-
-    const handleTrackUnmuted = () => {
-      forceUpdate();
-    };
-
-    const handleActiveSpeakersChanged = (speakers: Participant[]) => {
-      if (speakers.length > 0) {
-        setActiveSpeaker(speakers[0]);
-      } else {
-        setActiveSpeaker(null);
-      }
-    };
-
-    const handleLocalTrackPublished = () => {
-      updateParticipantsList();
-      forceUpdate();
-    };
-
-    const handleLocalTrackUnpublished = () => {
-      updateParticipantsList();
-      forceUpdate();
-    };
-
-    // Handle remote track published (e.g., panelist starts video after promotion)
-    const handleTrackPublished = () => forceUpdate();
-    const handleTrackUnpublished = () => forceUpdate();
-    const handleTrackSubscriptionStatusChanged = () => forceUpdate();
-
-    room.on(RoomEvent.ParticipantPermissionsChanged, forceUpdate);
-    room.on(RoomEvent.ParticipantMetadataChanged, forceUpdate);
-    room.on(RoomEvent.ParticipantConnected, handleParticipantConnected);
-    room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected);
-    room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-    room.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
-    room.on(RoomEvent.TrackMuted, handleTrackMuted);
-    room.on(RoomEvent.TrackUnmuted, handleTrackUnmuted);
-    room.on(RoomEvent.TrackPublished, handleTrackPublished);
-    room.on(RoomEvent.TrackUnpublished, handleTrackUnpublished);
-    room.on(RoomEvent.TrackSubscriptionStatusChanged, handleTrackSubscriptionStatusChanged);
-    room.on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
-    room.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
-    room.on(RoomEvent.ActiveSpeakersChanged, handleActiveSpeakersChanged);
+    listEvents.forEach((event) => room.on(event, onListChange));
+    trackEvents.forEach((event) => room.on(event, onTrackChange));
+    room.on(RoomEvent.ActiveSpeakersChanged, onActiveSpeakers);
 
     return () => {
-      room.off(RoomEvent.ParticipantPermissionsChanged, forceUpdate);
-      room.off(RoomEvent.ParticipantMetadataChanged, forceUpdate);
-      room.off(RoomEvent.ParticipantConnected, handleParticipantConnected);
-      room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected);
-      room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-      room.off(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
-      room.off(RoomEvent.TrackMuted, handleTrackMuted);
-      room.off(RoomEvent.TrackUnmuted, handleTrackUnmuted);
-      room.off(RoomEvent.TrackPublished, handleTrackPublished);
-      room.off(RoomEvent.TrackUnpublished, handleTrackUnpublished);
-      room.off(RoomEvent.TrackSubscriptionStatusChanged, handleTrackSubscriptionStatusChanged);
-      room.off(RoomEvent.LocalTrackPublished, handleLocalTrackPublished);
-      room.off(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
-      room.off(RoomEvent.ActiveSpeakersChanged, handleActiveSpeakersChanged);
+      listEvents.forEach((event) => room.off(event, onListChange));
+      trackEvents.forEach((event) => room.off(event, onTrackChange));
+      room.off(RoomEvent.ActiveSpeakersChanged, onActiveSpeakers);
+      if (frameRef.current !== null) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameRef.current);
+        else clearTimeout(frameRef.current);
+        frameRef.current = null;
+      }
     };
-  }, [room, updateParticipantsList, forceUpdate]);
+  }, [room, schedule]);
 
   return {
     localParticipant,

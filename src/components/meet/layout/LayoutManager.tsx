@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Participant, RemoteParticipant } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { calculateLayout } from "./layoutEngine";
-import { LayoutParticipant, LayoutScreenShare, LayoutItem } from "./types";
+import { LayoutParticipant, LayoutScreenShare, LayoutItem, effectiveLayoutMode } from "./types";
 import LayoutAnimator from "./LayoutAnimator";
 import ParticipantTile from "../ParticipantTile";
 import ScreenShareTile from "./ScreenShareTile";
@@ -27,8 +27,13 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
 
   // Connect layout store variables
-  const { layoutMode, pinnedParticipantIds, togglePinParticipant, videoEnhancement } =
-    useMeetingStore();
+  const {
+    layoutMode: selectedLayoutMode,
+    pinnedParticipantIds,
+    togglePinParticipant,
+    meetDetails,
+  } = useMeetingStore();
+  const layoutMode = effectiveLayoutMode(selectedLayoutMode, meetDetails?.type === "webinar");
   const pinnedSet = useMemo(() => new Set(pinnedParticipantIds), [pinnedParticipantIds]);
 
   // ResizeObserver to track container sizes in real-time
@@ -87,28 +92,36 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
 
     // Local screen share
     if (localParticipant) {
-      const localPub = Array.from(localParticipant.videoTrackPublications.values()).find(
+      const localVideoPub = Array.from(localParticipant.videoTrackPublications.values()).find(
         (pub) => pub.source === "screen_share" && pub.track,
       );
-      if (localPub && localPub.track) {
+      const localAudioPub = Array.from(localParticipant.audioTrackPublications.values()).find(
+        (pub) => pub.source === "screen_share_audio" && pub.track,
+      );
+      if (localVideoPub && localVideoPub.track) {
         list.push({
-          id: localPub.track.sid || `screen_share_${localParticipant.identity}`,
+          id: localVideoPub.track.sid || `screen_share_${localParticipant.identity}`,
           participantId: localParticipant.identity,
-          track: localPub.track,
+          track: localVideoPub.track,
+          audioTrack: localAudioPub?.track || undefined,
         });
       }
     }
 
     // Remote screen shares
     remoteParticipants.forEach((p) => {
-      const remotePub = Array.from(p.videoTrackPublications.values()).find(
+      const remoteVideoPub = Array.from(p.videoTrackPublications.values()).find(
         (pub) => pub.source === "screen_share" && pub.track,
       );
-      if (remotePub && remotePub.track) {
+      const remoteAudioPub = Array.from(p.audioTrackPublications.values()).find(
+        (pub) => pub.source === "screen_share_audio" && pub.track,
+      );
+      if (remoteVideoPub && remoteVideoPub.track) {
         list.push({
-          id: remotePub.track.sid || `screen_share_${p.identity}`,
+          id: remoteVideoPub.track.sid || `screen_share_${p.identity}`,
           participantId: p.identity,
-          track: remotePub.track,
+          track: remoteVideoPub.track,
+          audioTrack: remoteAudioPub?.track || undefined,
         });
       }
     });
@@ -181,7 +194,7 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   return (
     <div
       ref={containerRef}
-      className="w-full h-full relative overflow-hidden bg-md-surface/40 rounded-3xl min-h-[450px]"
+      className="w-full h-full relative overflow-hidden bg-md-surface/40 rounded-3xl"
     >
       {virtualizedItems.map((item) => {
         if (item.type === "screen") {
@@ -200,7 +213,9 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
             <LayoutAnimator key={item.id} layout={item}>
               <ScreenShareTile
                 track={share.track}
+                audioTrack={share.audioTrack}
                 presenterName={presenter.name || presenter.identity}
+                presenterIdentity={presenter.identity}
                 presenterVideoTrack={presenterVideoTrack}
               />
             </LayoutAnimator>
@@ -224,7 +239,6 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
                 tileWidth={item.width}
                 tileHeight={item.height}
                 updateKey={updateKey}
-                enhanceVideo={videoEnhancement}
               />
             </LayoutAnimator>
           );

@@ -93,6 +93,42 @@ function ParticipantTile({
     pub?.setVideoQuality?.(VideoQuality.HIGH);
   }, [videoTrack, participant, isLocal, isFullscreen]);
 
+  // P2 FIX: On small screens (e.g., iPhone SE), adaptive streaming may pause
+  // the host's camera. Use IntersectionObserver to detect visibility and
+  // explicitly unpause/resubscribe when the tile comes into view.
+  useEffect(() => {
+    if (isLocal || !tileRef.current) return;
+    if (!(participant instanceof RemoteParticipant)) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry?.isIntersecting) return;
+
+        // Tile is visible - ensure video is enabled and subscribed
+        for (const pub of participant.videoTrackPublications.values()) {
+          const remotePub = pub as RemoteTrackPublication;
+          if (remotePub.source !== Track.Source.Camera) continue;
+
+          // Re-enable if adaptive streaming paused it
+          if (remotePub.isSubscribed && !remotePub.isEnabled) {
+            remotePub.setEnabled(true);
+          }
+          // Set to at least LOW quality for small tiles instead of pausing
+          if (remotePub.isSubscribed && remotePub.setVideoQuality) {
+            const minQuality =
+              tileWidth && tileWidth < 200 ? VideoQuality.LOW : VideoQuality.MEDIUM;
+            remotePub.setVideoQuality(minQuality);
+          }
+        }
+      },
+      { threshold: 0.1 },
+    );
+
+    observer.observe(tileRef.current);
+    return () => observer.disconnect();
+  }, [participant, isLocal, tileWidth]);
+
   // Determine tile size mode for responsive styling
   const isCompact = (tileWidth && tileWidth < 180) || (tileHeight && tileHeight < 140);
   const isMedium =

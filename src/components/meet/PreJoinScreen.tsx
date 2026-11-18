@@ -1,12 +1,23 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useLocalMedia } from "@/hooks/media-server/useLocalMedia";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
-import { Video, VideoOff, Mic, MicOff, User, ArrowRight, ChevronDown, Loader2 } from "lucide-react";
+import {
+  Video,
+  VideoOff,
+  Mic,
+  MicOff,
+  User,
+  ArrowRight,
+  ChevronDown,
+  Loader2,
+  AlertTriangle,
+} from "lucide-react";
 import { getAvatarUrl } from "@/lib/avatar";
 import { primeAudioPlayback } from "@/lib/audio-unlock";
+import { checkBrowserCompatibility } from "@/lib/browser-compat";
 
 interface PreJoinScreenProps {
   roomId: string;
@@ -118,6 +129,52 @@ export default function PreJoinScreen({
   };
 
   const avatarSeed = (inputName || userName || "You").trim();
+
+  // Check browser compatibility on mount
+  const browserCheck = useMemo(() => checkBrowserCompatibility(), []);
+
+  // Show unsupported browser screen
+  if (!browserCheck.supported) {
+    return (
+      <div className="min-h-screen bg-md-surface flex flex-col justify-center items-center p-6 animate-fade-in">
+        <div className="flex flex-col items-center text-center max-w-md">
+          <div className="w-[104px] h-[104px] rounded-full flex items-center justify-center mb-10 bg-md-error-container text-md-on-error-container">
+            <AlertTriangle className="w-11 h-11" />
+          </div>
+
+          <p className="mb-5 text-[11px] font-semibold uppercase tracking-[0.28em] text-md-error">
+            Browser not supported
+          </p>
+
+          <h1 className="font-display text-4xl md:text-5xl font-bold tracking-tight text-md-on-surface mb-5 text-balance">
+            Update your browser
+          </h1>
+
+          <p className="text-lg text-md-on-surface-variant leading-relaxed mb-8 max-w-sm text-balance">
+            {browserCheck.reason}
+          </p>
+
+          <div className="flex flex-col gap-3 w-full max-w-xs">
+            <a
+              href="https://www.google.com/chrome/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-press inline-flex w-full items-center justify-center gap-2.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 rounded-md-full text-lg font-medium"
+            >
+              Download Chrome
+            </a>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-press md-state-layer inline-flex items-center justify-center rounded-md-full border border-md-outline px-7 py-3 text-sm font-medium text-md-primary"
+            >
+              Refresh page
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const selectClass =
     "w-full appearance-none rounded-md-md bg-md-surface-container border border-md-outline-variant " +

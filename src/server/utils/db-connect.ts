@@ -36,7 +36,7 @@ export async function dbConnect() {
   if (!cached.promise) {
     const opts = {
       bufferCommands: false,
-      maxPoolSize: 10,
+      maxPoolSize: 100,
       serverSelectionTimeoutMS: 10_000,
       socketTimeoutMS: 45_000,
     };

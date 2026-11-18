@@ -208,23 +208,31 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   }, [roomId, setMeetDetails]);
 
   // While a participant waits for the host, poll until the meeting goes active.
+  // Poll every 20-30s with random jitter to avoid thundering herd.
   useEffect(() => {
     if (gateStatus !== GateStatus.WAITING_HOST) return;
-    const interval = setInterval(async () => {
+    let timeoutId: NodeJS.Timeout;
+    const poll = async () => {
       try {
         const result = await getMeetingDetails(roomId, verifyParamsRef.current.token);
         if (result.success && result.data?.status === StatusType.Active) {
           setGateStatus(GateStatus.READY);
+          return;
         } else if (result.success && result.data?.status === StatusType.Ended) {
           setGateMessage("This meeting has already ended.");
           setGateStatus(GateStatus.ERROR);
           emitEmbedEvent("meeting-ended", { roomId });
+          return;
         }
       } catch {
         // Transient network errors are fine here; keep polling.
       }
-    }, 5000);
-    return () => clearInterval(interval);
+      // Schedule next poll with 20-30s jitter
+      timeoutId = setTimeout(poll, 20000 + Math.random() * 10000);
+    };
+    // Initial poll after jittered delay
+    timeoutId = setTimeout(poll, 20000 + Math.random() * 10000);
+    return () => clearTimeout(timeoutId);
   }, [gateStatus, roomId]);
 
   // Periodically refresh token while on prejoin screen to prevent expiration during idle time

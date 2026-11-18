@@ -1,4 +1,4 @@
-import { Video, Shield, Zap } from "lucide-react";
+import { Video, Shield, Zap, LogIn } from "lucide-react";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -37,7 +37,7 @@ export default function LandingPage() {
         </p>
 
         {/* Feature pills */}
-        <div className="flex flex-wrap items-center justify-center gap-3 mb-12">
+        <div className="flex flex-wrap items-center justify-center gap-3 mb-8">
           <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-md-surface-container border border-md-outline-variant/30">
             <Video className="w-4 h-4 text-md-primary" />
             <span className="text-sm text-md-on-surface">HD Video</span>
@@ -51,6 +51,15 @@ export default function LandingPage() {
             <span className="text-sm text-md-on-surface">Low Latency</span>
           </div>
         </div>
+
+        {/* Login Button - goes directly to Google OAuth (use <a> for full page redirect) */}
+        <a
+          href="/api/v1/auth/google"
+          className="inline-flex items-center gap-2 px-6 py-3 mb-10 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-base font-medium transition-colors"
+        >
+          <LogIn className="w-5 h-5" />
+          Sign in with Google
+        </a>
 
         {/* API notice */}
         <div className="px-6 py-4 rounded-2xl bg-md-surface-container border border-md-outline-variant/30 max-w-md">

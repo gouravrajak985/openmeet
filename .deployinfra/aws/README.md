@@ -64,11 +64,17 @@ bash .deployinfra/aws/asg.sh --status
 
 **Environment variables (from `.env.deploy`):**
 - `SHERYMEET_ASG_MIN` — Minimum instances (default: 2)
-- `SHERYMEET_ASG_MAX` — Maximum instances (default: 10)
-- `SHERYMEET_CPU_TARGET` — CPU target for scaling (default: 60%)
+- `SHERYMEET_ASG_MAX` — Maximum instances (default: 20)
+- `SHERYMEET_CPU_TARGET` — CPU % target for scaling (default: 60)
+- `SHERYMEET_REQUESTS_PER_TARGET` — Requests/sec per instance for scaling (default: 30)
 - `SHERYMEET_ASG_NAME` — ASG name
 - `SHERYMEET_ALB_NAME` — Load balancer name
 - `SHERYMEET_TG_NAME` — Target group name
+
+**Auto-scaling behavior:**
+- Scales OUT when avg CPU > `CPU_TARGET` or requests > `REQUESTS_PER_TARGET`/sec
+- Scales IN automatically when load drops (with cooldown)
+- CloudWatch alarms created: `{ASG_NAME}-cpu-high`, `{ASG_NAME}-cpu-low`, `{ASG_NAME}-requests-high`
 
 ---
 

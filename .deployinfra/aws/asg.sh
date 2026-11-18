@@ -28,7 +28,7 @@
 # SHERYMEET_SECRET_MANAGER_NAME, SHERYMEET_DOMAIN, SHERYMEET_INSTANCE_TYPE).
 # Optional overrides (defaults in brackets):
 #   SHERYMEET_ASG_MIN [2]  SHERYMEET_ASG_MAX [10]
-#   SHERYMEET_CPU_TARGET [60]   SHERYMEET_REQUESTS_PER_TARGET [1000]
+#   SHERYMEET_CPU_TARGET [60]   SHERYMEET_REQUESTS_PER_TARGET [30] (req/sec per instance)
 #   SHERYMEET_INSTANCE_PROFILE [IAM_PROFILE_NAME, else SheryMeetEC2Profile]
 # Resource names (all derived from SHERYMEET_ASG_PREFIX unless set):
 #   SHERYMEET_ASG_PREFIX [SHERYMEET_INSTANCE_NAME, else sherymeet-app]
@@ -81,7 +81,7 @@ R="$AWS_REGION"
 ASG_MIN="${SHERYMEET_ASG_MIN:-2}"
 ASG_MAX="${SHERYMEET_ASG_MAX:-10}"
 CPU_TARGET="${SHERYMEET_CPU_TARGET:-60}"
-REQ_TARGET="${SHERYMEET_REQUESTS_PER_TARGET:-1000}"
+REQ_TARGET="${SHERYMEET_REQUESTS_PER_TARGET:-30}"
 PROFILE="${SHERYMEET_INSTANCE_PROFILE:-${IAM_PROFILE_NAME:-SheryMeetEC2Profile}}"   # created by sm.sh
 
 # Resource names from .env.deploy (see header). Defaults keep the original
@@ -448,7 +448,51 @@ if ! none "$(listener_arn 80)$(listener_arn 443)"; then
     --policy-name sherymeet-requests-target --policy-type TargetTrackingScaling \
     --target-tracking-configuration "{\"PredefinedMetricSpecification\":{\"PredefinedMetricType\":\"ALBRequestCountPerTarget\",\"ResourceLabel\":\"${ALB_LABEL}/${TG_LABEL}\"},\"TargetValue\":$REQ_TARGET}" >/dev/null
 fi
-log_ok "Scale out when average CPU > ${CPU_TARGET}% or > ${REQ_TARGET} requests/min per server; scale in when quiet"
+log_ok "Scale out when average CPU > ${CPU_TARGET}% or > ${REQ_TARGET} req/sec per server; scale in when quiet"
+
+log_step 9 "CloudWatch alarms"
+# CPU High Alarm
+aws cloudwatch put-metric-alarm --region "$R" \
+  --alarm-name "${ASG_NAME}-cpu-high" \
+  --alarm-description "CPU usage above ${CPU_TARGET}% for ${ASG_NAME}" \
+  --metric-name CPUUtilization \
+  --namespace AWS/EC2 \
+  --statistic Average \
+  --period 60 \
+  --threshold "$CPU_TARGET" \
+  --comparison-operator GreaterThanThreshold \
+  --evaluation-periods 2 \
+  --dimensions Name=AutoScalingGroupName,Value="$ASG_NAME" >/dev/null
+
+# CPU Low Alarm (for scale-in awareness)
+aws cloudwatch put-metric-alarm --region "$R" \
+  --alarm-name "${ASG_NAME}-cpu-low" \
+  --alarm-description "CPU usage below 30% for ${ASG_NAME}" \
+  --metric-name CPUUtilization \
+  --namespace AWS/EC2 \
+  --statistic Average \
+  --period 300 \
+  --threshold 30 \
+  --comparison-operator LessThanThreshold \
+  --evaluation-periods 3 \
+  --dimensions Name=AutoScalingGroupName,Value="$ASG_NAME" >/dev/null
+
+# Request Count High Alarm
+if ! none "$(listener_arn 80)$(listener_arn 443)"; then
+  REQ_THRESHOLD=$((REQ_TARGET * 60))  # Convert req/sec to req/min for alarm
+  aws cloudwatch put-metric-alarm --region "$R" \
+    --alarm-name "${ASG_NAME}-requests-high" \
+    --alarm-description "Request count above ${REQ_TARGET}/sec per target" \
+    --metric-name RequestCountPerTarget \
+    --namespace AWS/ApplicationELB \
+    --statistic Sum \
+    --period 60 \
+    --threshold "$REQ_THRESHOLD" \
+    --comparison-operator GreaterThanThreshold \
+    --evaluation-periods 2 \
+    --dimensions Name=TargetGroup,Value="$TG_LABEL" >/dev/null
+fi
+log_ok "CloudWatch alarms created (cpu-high, cpu-low, requests-high)"
 
 echo ""
 echo -e "${GREEN}${BOLD}Done.${NC}"

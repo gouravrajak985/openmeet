@@ -44,10 +44,14 @@ async function getTokenHandler(request: AuthenticatedRequest): Promise<Response>
 
     // Allow meet type OR webinar with anonymous join
     const isMeet = session.type === ConferenceRoomType.Meeting;
-    const isWebinarAnonymous = session.type === ConferenceRoomType.Webinar && session.joinType === JoinType.Anonymous;
+    const isWebinarAnonymous =
+      session.type === ConferenceRoomType.Webinar && session.joinType === JoinType.Anonymous;
 
     if (!isMeet && !isWebinarAnonymous) {
-      throw new ApiError("This endpoint is only for meet sessions or webinars with anonymous join", 400);
+      throw new ApiError(
+        "This endpoint is only for meet sessions or webinars with anonymous join",
+        400,
+      );
     }
 
     // Check if session has ended

@@ -5,6 +5,17 @@ import { config } from "./config";
 /** Prefix for all Redis keys to avoid collisions with other apps sharing the same Redis. */
 export const REDIS_KEY_PREFIX = "sherymeet:";
 
+/** Custom error for Redis failures - surfaces as 503 Service Unavailable in API responses. */
+export class RedisError extends Error {
+  constructor(
+    message: string,
+    public readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = "RedisError";
+  }
+}
+
 /**
  * Shared distributed store for rate limiting and replay (nonce) protection.
  *
@@ -62,8 +73,14 @@ class RedisAppStore implements AppStore {
   }
 
   async setNx(key: string, value: string, ttlSeconds: number): Promise<boolean> {
-    const result = await this.redis.set(key, value, "EX", ttlSeconds, "NX");
-    return result === "OK";
+    try {
+      const result = await this.redis.set(key, value, "EX", ttlSeconds, "NX");
+      return result === "OK";
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      logger.error("Redis setNx failed", { key, error: errMsg });
+      throw new RedisError("Redis connection failed", error);
+    }
   }
 
   async checkRateLimit(
@@ -71,32 +88,38 @@ class RedisAppStore implements AppStore {
     limit: number,
     windowSeconds: number,
   ): Promise<RateLimitResult> {
-    const now = Date.now();
-    const windowMs = windowSeconds * 1000;
+    try {
+      const now = Date.now();
+      const windowMs = windowSeconds * 1000;
 
-    // Sorted-set sliding window: drop entries outside the window, count
-    // what's left, and only record this request if it's under the limit.
-    const pruned = this.redis
-      .multi()
-      .zremrangebyscore(key, 0, now - windowMs)
-      .zcard(key);
-    const results = await pruned.exec();
-    const count = (results?.[1]?.[1] as number) ?? 0;
+      // Sorted-set sliding window: drop entries outside the window, count
+      // what's left, and only record this request if it's under the limit.
+      const pruned = this.redis
+        .multi()
+        .zremrangebyscore(key, 0, now - windowMs)
+        .zcard(key);
+      const results = await pruned.exec();
+      const count = (results?.[1]?.[1] as number) ?? 0;
 
-    if (count >= limit) {
-      const oldest = await this.redis.zrange(key, 0, 0, "WITHSCORES");
-      const oldestScore = oldest.length === 2 ? Number(oldest[1]) : now;
-      const reset = Math.max(1, Math.ceil((oldestScore + windowMs - now) / 1000));
-      return { allowed: false, remaining: 0, reset };
+      if (count >= limit) {
+        const oldest = await this.redis.zrange(key, 0, 0, "WITHSCORES");
+        const oldestScore = oldest.length === 2 ? Number(oldest[1]) : now;
+        const reset = Math.max(1, Math.ceil((oldestScore + windowMs - now) / 1000));
+        return { allowed: false, remaining: 0, reset };
+      }
+
+      await this.redis
+        .multi()
+        .zadd(key, now, `${now}:${Math.random().toString(36).slice(2, 8)}`)
+        .expire(key, windowSeconds)
+        .exec();
+
+      return { allowed: true, remaining: limit - count - 1, reset: windowSeconds };
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error);
+      logger.error("Redis checkRateLimit failed", { key, error: errMsg });
+      throw new RedisError("Redis connection failed", error);
     }
-
-    await this.redis
-      .multi()
-      .zadd(key, now, `${now}:${Math.random().toString(36).slice(2, 8)}`)
-      .expire(key, windowSeconds)
-      .exec();
-
-    return { allowed: true, remaining: limit - count - 1, reset: windowSeconds };
   }
 }
 

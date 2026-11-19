@@ -84,6 +84,7 @@ async function getSessionHandler(request: AuthenticatedRequest): Promise<Respons
       roomId: webinarId,
       participant,
       identity: `phone_${phone}`,
+      room: webinar, // already loaded above
     });
 
     return ApiResponse.success({

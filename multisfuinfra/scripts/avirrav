@@ -1555,10 +1555,11 @@ port 6379
 protected-mode yes
 requirepass ${REDIS_AUTH}
 maxmemory 512mb
-maxmemory-policy allkeys-lru
+maxmemory-policy noeviction
 appendonly yes
 appendfsync everysec
-tcp-keepalive 300
+tcp-keepalive 60
+client-output-buffer-limit pubsub 64mb 16mb 60
 timeout 0
 daemonize no
 supervised systemd

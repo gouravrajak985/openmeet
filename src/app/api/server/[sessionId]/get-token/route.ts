@@ -70,6 +70,7 @@ async function getTokenHandler(request: AuthenticatedRequest): Promise<Response>
     const token = await generateToken({
       roomId,
       participant,
+      room: session, // already loaded above; saves a second DB read per join
     });
 
     if (!token) {

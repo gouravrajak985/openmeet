@@ -3,7 +3,11 @@ import { AccessToken } from "livekit-server-sdk";
 import { IParticipant, ParticipantRole } from "@/types/roles";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
 import { config } from "@/server/utils/config";
-import { ConferenceRoomType, StatusType } from "@/server/types/conferenceroom.types";
+import {
+  ConferenceRoomType,
+  IConferenceRoom,
+  StatusType,
+} from "@/server/types/conferenceroom.types";
 import { ApiError } from "@/server/utils/api-helper";
 import { RoomMember } from "@/server/models/room-member";
 import { dbConnect } from "@/server/utils/db-connect";
@@ -13,12 +17,23 @@ export async function generateToken({
   roomId,
   participant,
   identity: providedIdentity,
+  room: loadedRoom,
 }: {
   roomId: string;
   participant: IParticipant;
   identity?: string;
+  /**
+   * The full room document if the caller already loaded it for this request.
+   * Saves a second database read on hot join paths. The checks below still run
+   * on it, so passing it never skips the "ended" check. Must be the room for
+   * `roomId` with all fields (not a partial `select`).
+   */
+  room?: IConferenceRoom;
 }): Promise<string> {
-  const room = await ConferenceRoomDao.getConferenceRoom({ roomId });
+  const room =
+    loadedRoom && loadedRoom.roomId === roomId
+      ? loadedRoom
+      : await ConferenceRoomDao.getConferenceRoom({ roomId });
   if (!room || room.status === StatusType.Ended) throw new ApiError("Meeting unavailable", 404);
   await dbConnect();
   const email = participant.email?.trim().toLowerCase();

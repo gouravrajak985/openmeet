@@ -72,6 +72,7 @@ async function getTokenHandler(request: UserAuthenticatedRequest): Promise<Respo
       const token = await generateToken({
         roomId: webinarId,
         participant,
+        room: webinar, // already loaded above
       });
 
       if (!token) {
@@ -136,6 +137,7 @@ async function getTokenHandler(request: UserAuthenticatedRequest): Promise<Respo
     const token = await generateToken({
       roomId: webinarId,
       participant,
+      room: webinar, // already loaded above
     });
 
     if (!token) {

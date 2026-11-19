@@ -13,6 +13,7 @@ import { WebinarRegistrationDao } from "@/server/dao/webinar-registration-dao";
 import { WebinarAllowlistDao } from "@/server/dao/webinar-allowlist-dao";
 import {
   ConferenceRoomType,
+  IConferenceRoom,
   JoinType,
   RegistrationMethod,
   StatusType,
@@ -114,7 +115,12 @@ async function verifyOtpHandler(request: AuthenticatedRequest): Promise<Response
 
       // If approved, generate token and redirect
       if (registration.status === RegistrationStatus.Approved) {
-        const token = await generateTokenForPhone(webinarId, normalizedPhone, registration.name);
+        const token = await generateTokenForPhone(
+          webinarId,
+          normalizedPhone,
+          registration.name,
+          webinar,
+        );
         await setPhoneSession(webinarId, normalizedPhone);
 
         return ApiResponse.success({
@@ -157,7 +163,7 @@ async function verifyOtpHandler(request: AuthenticatedRequest): Promise<Response
 
     // If pre-approved, generate token and set session
     if (isPreApproved) {
-      const token = await generateTokenForPhone(webinarId, normalizedPhone, name);
+      const token = await generateTokenForPhone(webinarId, normalizedPhone, name, webinar);
       await setPhoneSession(webinarId, normalizedPhone);
 
       return ApiResponse.success({
@@ -187,6 +193,7 @@ async function generateTokenForPhone(
   webinarId: string,
   phone: string,
   name: string,
+  webinar?: IConferenceRoom, // already-loaded room; saves a second DB read
 ): Promise<string> {
   const participant: IParticipant = {
     name,
@@ -197,6 +204,7 @@ async function generateTokenForPhone(
     roomId: webinarId,
     participant,
     identity: `phone_${phone}`,
+    room: webinar,
   });
 
   if (!token) {

@@ -248,8 +248,10 @@ ensure_host_rule() {
 # build_sfu_userdata
 # Renders the SFU boot script (LiveKit config + container start) and sets
 # SFU_USERDATA (base64). Needs: AWS_REGION ECR_REGISTRY API_KEY_PARAM
-# API_SECRET_PARAM REDIS_PARAM REDIS_ENDPOINT TURN_DOMAIN SFU_ECR_REPO WEBHOOK_URLS.
-# Optional: TURN_CERT_PARAM TURN_KEY_PARAM for TURN/TLS on port 5349.
+# API_SECRET_PARAM REDIS_PARAM REDIS_ENDPOINT TURN_DOMAIN SFU_ECR_REPO WEBHOOK_URLS
+# DOMAIN_NAME TURN_EIP_PURPOSE TURN_TLS_PORT (config.sh).
+# Optional: TURN certificate in SSM (TURN_CERT_PARAM / TURN_KEY_PARAM) for TURN/TLS.
+# At boot each node claims a TURN Elastic IP slot (created by setup-turn).
 build_sfu_userdata() {
     local u
     # SSM parameter names for TURN/TLS certs (optional)
@@ -297,6 +299,22 @@ aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS 
 # Get instance IP
 TOKEN=\$(curl -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
 PRIVATE_IP=\$(curl -H "X-aws-ec2-metadata-token: \$TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
+INSTANCE_ID=\$(curl -s -H "X-aws-ec2-metadata-token: \$TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+
+# Claim a TURN Elastic IP slot: a stable public IP plus this node's own TURN name
+# (turn-<slot>.${DOMAIN_NAME}), so a student's TURN connection always lands on the
+# node that hosts their room. --no-allow-reassociation makes two nodes booting at
+# the same time pick different slots. No free slot: fall back to the shared name.
+TURN_HOST="${TURN_DOMAIN}"
+for ALLOC in \$(aws ec2 describe-addresses --region ${AWS_REGION} --filters "Name=tag:Purpose,Values=${TURN_EIP_PURPOSE}" --query 'Addresses[?AssociationId==null].AllocationId' --output text); do
+    if aws ec2 associate-address --region ${AWS_REGION} --instance-id "\$INSTANCE_ID" --allocation-id "\$ALLOC" --no-allow-reassociation >/dev/null 2>&1; then
+        SLOT=\$(aws ec2 describe-addresses --region ${AWS_REGION} --allocation-ids "\$ALLOC" --query 'Addresses[0].Tags[*].[Key,Value]' --output text | awk '\$1=="Slot"{print \$2}')
+        [ -n "\$SLOT" ] && TURN_HOST="turn-\$SLOT.${DOMAIN_NAME}"
+        echo "Claimed TURN Elastic IP \$ALLOC (slot \$SLOT) -> \$TURN_HOST"
+        break
+    fi
+done
+[ "\$TURN_HOST" = "${TURN_DOMAIN}" ] && echo "WARNING: no free TURN Elastic IP slot; using shared ${TURN_DOMAIN}"
 
 # Get secrets from SSM
 API_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_KEY_PARAM} --query 'Parameter.Value' --output text)
@@ -305,18 +323,18 @@ REDIS_PASS=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${REDIS_PARAM}
 
 mkdir -p /etc/livekit
 
-# Check for TURN/TLS certificates (optional - enables port 5349 for corporate firewalls)
+# Check for TURN/TLS certificates (optional - enables TURN/TLS on port ${TURN_TLS_PORT} for strict firewalls)
 TURN_TLS_CONFIG=""
 TURN_TLS_MOUNT=""
 TURN_CERT=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${TURN_CERT_PARAM} --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
 TURN_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${TURN_KEY_PARAM} --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
 
 if [ -n "\$TURN_CERT" ] && [ "\$TURN_CERT" != "None" ] && [ -n "\$TURN_KEY" ] && [ "\$TURN_KEY" != "None" ]; then
-    echo "TURN/TLS certificates found - enabling port 5349"
+    echo "TURN/TLS certificates found - enabling port ${TURN_TLS_PORT}"
     echo "\$TURN_CERT" > /etc/livekit/turn.crt
     echo "\$TURN_KEY" > /etc/livekit/turn.key
     chmod 600 /etc/livekit/turn.key
-    TURN_TLS_CONFIG="  tls_port: 5349
+    TURN_TLS_CONFIG="  tls_port: ${TURN_TLS_PORT}
   cert_file: /etc/livekit/turn.crt
   key_file: /etc/livekit/turn.key"
     TURN_TLS_MOUNT="-v /etc/livekit/turn.crt:/etc/livekit/turn.crt:ro -v /etc/livekit/turn.key:/etc/livekit/turn.key:ro"
@@ -339,7 +357,7 @@ keys:
   \$API_KEY: \$API_SECRET
 turn:
   enabled: true
-  domain: ${TURN_DOMAIN}
+  domain: \$TURN_HOST
   udp_port: 3478
 \$TURN_TLS_CONFIG
 ${WEBHOOK_YAML}logging:
@@ -1009,7 +1027,10 @@ do_setup_security_groups() {
     SG_RULES_ADDED=0
     ensure_sg_ingress "$ALB_SG" tcp 443 0.0.0.0/0
     ensure_sg_ingress "$ALB_SG" tcp 80 0.0.0.0/0
-    ENSURED_SG_CREATED=$ALB_NEW; report_sg "ALB" "$ALB_SG" "HTTP/HTTPS from anywhere"
+    # Live ALB also routes by port: 8080 -> ingress (WHIP), 8081 -> egress.
+    ensure_sg_ingress "$ALB_SG" tcp 8080 0.0.0.0/0
+    ensure_sg_ingress "$ALB_SG" tcp 8081 0.0.0.0/0
+    ENSURED_SG_CREATED=$ALB_NEW; report_sg "ALB" "$ALB_SG" "HTTP/HTTPS, WHIP 8080, egress 8081 from anywhere"
 
     print_step 3 6 "SFU Security Group"
     ensure_sg "$SFU_SG_NAME" "SFU security group"; SFU_SG="$ENSURED_SG_ID"; SFU_NEW=$ENSURED_SG_CREATED
@@ -1020,7 +1041,9 @@ do_setup_security_groups() {
     ensure_sg_ingress "$SFU_SG" udp 3478 0.0.0.0/0
     ensure_sg_ingress "$SFU_SG" tcp 3478 0.0.0.0/0
     ensure_sg_ingress "$SFU_SG" udp 7882 "$SFU_SG"
-    ENSURED_SG_CREATED=$SFU_NEW; report_sg "SFU" "$SFU_SG" "WebRTC, TURN, media ports"
+    ensure_sg_ingress "$SFU_SG" tcp 5349 0.0.0.0/0   # TURN/TLS, old port (kept until all nodes use TURN_TLS_PORT)
+    ensure_sg_ingress "$SFU_SG" tcp "$TURN_TLS_PORT" 0.0.0.0/0   # TURN/TLS on 443 (strict firewalls)
+    ENSURED_SG_CREATED=$SFU_NEW; report_sg "SFU" "$SFU_SG" "WebRTC, TURN (incl. TLS ${TURN_TLS_PORT}), media ports"
 
     print_step 4 6 "Ingress Security Group"
     ensure_sg "$INGRESS_SG_NAME" "Ingress security group"; INGRESS_SG="$ENSURED_SG_ID"; INGRESS_NEW=$ENSURED_SG_CREATED
@@ -1152,6 +1175,71 @@ do_check_security_groups_status() {
 }
 
 # ============================================================================
+# SETUP TURN (Elastic IP per SFU node + DNS)
+# ============================================================================
+
+# Creates TURN_SLOTS Elastic IPs tagged Purpose=TURN_EIP_PURPOSE / Slot=N and the
+# DNS records turn-N.DOMAIN_NAME -> slot N, plus TURN_DOMAIN -> all slots.
+# SFU nodes claim a free slot at boot (see build_sfu_userdata), so the records
+# never need editing when nodes are replaced. Safe to re-run; never releases IPs.
+do_setup_turn() {
+    print_header "SETUP TURN"
+    load_config
+
+    print_step 1 3 "Checking prerequisites"
+    check_aws || return 1
+    HOSTED_ZONE_ID=$(find_hosted_zone "$DOMAIN_NAME")
+    if [ -z "$HOSTED_ZONE_ID" ] || [ "$HOSTED_ZONE_ID" = "None" ]; then
+        print_err "No Route 53 hosted zone for $DOMAIN_NAME. Run setup-domain first."
+        return 1
+    fi
+    print_ok "Hosted zone: $HOSTED_ZONE_ID, slots: $TURN_SLOTS, TURN/TLS port: $TURN_TLS_PORT"
+
+    print_step 2 3 "Elastic IPs (one per slot)"
+    local slot alloc ip all_ips=()
+    for slot in $(seq 1 "$TURN_SLOTS"); do
+        read -r alloc ip <<< "$(aws ec2 describe-addresses --region "$AWS_REGION" \
+            --filters "Name=tag:Purpose,Values=$TURN_EIP_PURPOSE" "Name=tag:Slot,Values=$slot" \
+            --query 'Addresses[0].[AllocationId,PublicIp]' --output text)"
+        if [ -z "$alloc" ] || [ "$alloc" = "None" ]; then
+            read -r alloc ip <<< "$(aws ec2 allocate-address --region "$AWS_REGION" --domain vpc \
+                --tag-specifications "ResourceType=elastic-ip,Tags=[{Key=Name,Value=${TURN_EIP_PURPOSE}-${slot}},{Key=Purpose,Value=${TURN_EIP_PURPOSE}},{Key=Slot,Value=${slot}}]" \
+                --query '[AllocationId,PublicIp]' --output text || true)"
+            if [ -z "$alloc" ] || [ -z "$ip" ] || [ "$alloc" = "None" ]; then
+                print_err "Slot $slot: could not allocate an Elastic IP (quota reached?). DNS left unchanged."
+                print_info "Either raise the 'EC2-VPC Elastic IPs' quota, or reuse a free Elastic IP by tagging it:"
+                print_info "  aws ec2 create-tags --region $AWS_REGION --resources <eipalloc-id> --tags Key=Purpose,Value=$TURN_EIP_PURPOSE Key=Slot,Value=$slot Key=Name,Value=${TURN_EIP_PURPOSE}-${slot}"
+                print_info "then re-run setup-turn."
+                return 1
+            fi
+            print_ok "Slot $slot: allocated $ip ($alloc)"
+        else
+            print_ok "Slot $slot: exists $ip ($alloc)"
+        fi
+        all_ips+=("$ip")
+    done
+
+    print_step 3 3 "DNS records"
+    local changes="" values=""
+    slot=0
+    for ip in "${all_ips[@]}"; do
+        slot=$((slot + 1))
+        changes+="{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"turn-${slot}.${DOMAIN_NAME}\",\"Type\":\"A\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$ip\"}]}},"
+        values+="{\"Value\":\"$ip\"},"
+    done
+    changes+="{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"${TURN_DOMAIN}\",\"Type\":\"A\",\"TTL\":300,\"ResourceRecords\":[${values%,}]}}"
+    aws route53 change-resource-record-sets --hosted-zone-id "$HOSTED_ZONE_ID" \
+        --change-batch "{\"Changes\":[${changes}]}" >/dev/null
+    for slot in $(seq 1 "$TURN_SLOTS"); do print_ok "turn-${slot}.${DOMAIN_NAME} -> ${all_ips[$((slot - 1))]}"; done
+    print_ok "${TURN_DOMAIN} -> ${all_ips[*]}"
+
+    echo ""
+    print_info "Next: setup-security-groups and setup-iam (port ${TURN_TLS_PORT}, Elastic IP permissions),"
+    print_info "then update-sfu-config and 'rolling-refresh sfu' OUTSIDE class time so nodes claim the IPs."
+    echo ""
+}
+
+# ============================================================================
 # SETUP IAM
 # ============================================================================
 
@@ -1217,6 +1305,10 @@ EOFPOLICY
 
     print_step 2 5 "SFU IAM Role"
     ensure_ec2_role "$SFU_ROLE_NAME" "$SFU_PROFILE_NAME" "SFU"
+    # SFU nodes claim a TURN Elastic IP slot at boot (see setup-turn / build_sfu_userdata).
+    aws iam put-role-policy --role-name "$SFU_ROLE_NAME" --policy-name "TurnElasticIP" \
+        --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["ec2:DescribeAddresses","ec2:AssociateAddress"],"Resource":"*"}]}'
+    print_ok "SFU policy ensured (TurnElasticIP: describe + associate Elastic IPs)"
 
     print_step 3 5 "Ingress IAM Role"
     ensure_ec2_role "$INGRESS_ROLE_NAME" "$INGRESS_PROFILE_NAME" "Ingress"
@@ -2006,13 +2098,15 @@ do_setup_alb() {
 
     print_step 8 8 "Creating DNS Records"
     # Only RTC subdomains point at this ALB; the root domain is left for the website.
+    # TURN is NOT aliased here: an HTTP load balancer cannot carry TURN (raw UDP/TCP/TLS),
+    # and LiveKit only relays to media ports on the node that receives the TURN connection.
+    # setup-turn points turn-N / $TURN_DOMAIN at per-node Elastic IPs instead.
     install -m 600 /dev/null /tmp/dns-records.json
     cat > /tmp/dns-records.json << EOF
 {
   "Changes": [
     {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$SFU_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}},
     {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$WHIP_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}},
-    {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$TURN_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}},
     {"Action": "UPSERT", "ResourceRecordSet": {"Name": "$EGRESS_DOMAIN", "Type": "A", "AliasTarget": {"HostedZoneId": "$ALB_ZONE_ID", "DNSName": "$ALB_DNS", "EvaluateTargetHealth": true}}}
   ]
 }
@@ -2021,7 +2115,8 @@ EOF
         --hosted-zone-id "$HOSTED_ZONE_ID" \
         --change-batch file:///tmp/dns-records.json >/dev/null
     rm -f /tmp/dns-records.json
-    print_ok "DNS A records created"
+    print_ok "DNS A records created ($SFU_DOMAIN, $WHIP_DOMAIN, $EGRESS_DOMAIN -> $ALB_NAME)"
+    print_info "TURN DNS (turn-N and $TURN_DOMAIN) is managed by setup-turn, not by the ALB"
 
     echo ""
     echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
@@ -3146,7 +3241,7 @@ do_destroy() {
 
     # Find and delete Load Balancer
     echo -ne "  ${GRAY}[3/12]${NC} Deleting Load Balancer.......... "
-    ALB_ARN=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --names "${NAME_PREFIX}-alb" \
+    ALB_ARN=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --names "$ALB_NAME" \
         --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>/dev/null || echo "")
     if [ -n "$ALB_ARN" ] && [ "$ALB_ARN" != "None" ]; then
         aws elbv2 delete-load-balancer --region "$AWS_REGION" --load-balancer-arn "$ALB_ARN" >/dev/null 2>&1 || true
@@ -3376,7 +3471,11 @@ print_command_reference() {
         "through Route 53 DNS and waits until it is ISSUED."
     help_cmd "$p" setup-alb "" \
         "Creates or verifies the load balancer, target groups, HTTPS/HTTP listeners," \
-        "whip./egress. routing rules, and DNS for sfu, whip, turn, egress (not the root domain)."
+        "whip./egress. routing rules, and DNS for sfu, whip, egress (not the root domain)."
+    help_cmd "$p" setup-turn "" \
+        "Creates one Elastic IP per TURN slot (TURN_SLOTS, default SFU_MIN) and DNS" \
+        "turn-N.DOMAIN_NAME + TURN_DOMAIN. SFU nodes claim a free slot at boot and advertise" \
+        "their own turn-N name with TURN/TLS on TURN_TLS_PORT (443). Never releases IPs."
     help_cmd "$p" setup-services "" \
         "Builds SFU/ingress/egress images (amd64), pushes them to ECR, creates the LiveKit" \
         "API key/secret in SSM (first run), launch templates and auto-scaling groups" \
@@ -3502,6 +3601,7 @@ dispatch_command() {
         setup-ssl)                   do_setup_ssl ;;
         check-ssl-status)            do_check_ssl_status ;;
         setup-alb)                   do_setup_alb ;;
+        setup-turn)                  do_setup_turn ;;
         check-alb-status)            do_check_alb_status ;;
         setup-services)              do_setup_services ;;
         check-services-status)       do_check_services_status ;;
@@ -3564,6 +3664,7 @@ case "${1:-}" in
     --setup-ssl)                   print_banner; do_setup_ssl ;;
     --check-ssl-status)            print_banner; do_check_ssl_status ;;
     --setup-alb)                   print_banner; do_setup_alb ;;
+    --setup-turn)                  print_banner; do_setup_turn ;;
     --check-alb-status)            print_banner; do_check_alb_status ;;
     --setup-services)              print_banner; do_setup_services ;;
     --check-services-status)       print_banner; do_check_services_status ;;

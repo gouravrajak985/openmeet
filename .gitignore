@@ -51,3 +51,4 @@ packages/*/node_modules
 packages/*/dist
 /.next-*/
 
+/tests

@@ -47,7 +47,17 @@ export NAME_PREFIX="${PROJECT_NAME}-${ENVIRONMENT}"
 # Subdomains
 export SFU_DOMAIN="sfu.${DOMAIN_NAME}"
 export WHIP_DOMAIN="whip.${DOMAIN_NAME}"
-export TURN_DOMAIN="turn.${DOMAIN_NAME}"
+export TURN_DOMAIN="turn.${DOMAIN_NAME}"   # fallback name: points at every TURN Elastic IP
+
+# TURN per node. Each SFU node claims one Elastic IP "slot" at boot and advertises
+# its own name turn-<slot>.DOMAIN_NAME, so students always reach TURN on the node
+# that hosts their room (LiveKit only relays to media ports on its own host), and
+# the address never changes when a node is replaced. Run `setup-turn` to create the
+# Elastic IPs and DNS records. Nodes beyond TURN_SLOTS fall back to TURN_DOMAIN.
+export TURN_SLOTS="${TURN_SLOTS:-$SFU_MIN}"
+export TURN_EIP_PURPOSE="${PROJECT_NAME}-${ENVIRONMENT}-sfu-turn"
+# TURN/TLS on 443: strict college/office firewalls only allow outbound TCP 443.
+export TURN_TLS_PORT=443
 export EGRESS_DOMAIN="egress.${DOMAIN_NAME}"
 
 # Resource Names (used for tagging and discovery)
@@ -87,7 +97,8 @@ export INGRESS_INSTANCE_NAME="${NAME_PREFIX}-ingress"
 export EGRESS_INSTANCE_NAME="${NAME_PREFIX}-egress"
 
 # ALB Names
-export ALB_NAME="${NAME_PREFIX}-alb"
+# Matches the live load balancer (renamed from "${NAME_PREFIX}-alb", which no longer exists).
+export ALB_NAME="${NAME_PREFIX}-sfu-alb"
 export SFU_TG_NAME="${NAME_PREFIX}-sfu-tg"
 export INGRESS_TG_NAME="${NAME_PREFIX}-ingr-tg"   # target group names max 32 chars ("-ingress-tg" is 33)
 export EGRESS_TG_NAME="${NAME_PREFIX}-egress-tg"

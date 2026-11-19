@@ -3,7 +3,7 @@ import { RoomServiceClient } from "livekit-server-sdk";
 import { ApiError, ApiResponse } from "@/server/utils/api-helper";
 import { config } from "@/server/utils/config";
 import { dbConnect } from "@/server/utils/db-connect";
-import { getStore } from "@/server/utils/store";
+import { getStore, REDIS_KEY_PREFIX } from "@/server/utils/store";
 import { logger } from "@/server/utils/logger";
 import { RoomMember } from "@/server/models/room-member";
 import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
@@ -71,7 +71,11 @@ export async function updateParticipantAccess(
 
     if (actor === identity) throw new ApiError("Cannot change your own permissions", 403);
 
-    const limit = await getStore().checkRateLimit(`participant-access:${roomId}:${actor}`, 30, 60);
+    const limit = await getStore().checkRateLimit(
+      `${REDIS_KEY_PREFIX}participant-access:${roomId}:${actor}`,
+      30,
+      60,
+    );
 
     if (!limit.allowed) throw new ApiError("Too many permission changes", 429);
 

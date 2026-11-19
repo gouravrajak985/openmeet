@@ -1,4 +1,4 @@
-import { getStore } from "../../utils/store";
+import { getStore, REDIS_KEY_PREFIX } from "../../utils/store";
 
 export class NonceService {
   private static NONCE_TTL_SECONDS = 300; // 5 minutes matching timestamp drift allowance
@@ -10,7 +10,7 @@ export class NonceService {
    * multiple instances.
    */
   static async validateNonce(apiKey: string, nonce: string): Promise<boolean> {
-    const key = `nonce:${apiKey}:${nonce}`;
+    const key = `${REDIS_KEY_PREFIX}nonce:${apiKey}:${nonce}`;
 
     // Set NX returns true if the key did not exist and was successfully set
     return getStore().setNx(key, "1", this.NONCE_TTL_SECONDS);

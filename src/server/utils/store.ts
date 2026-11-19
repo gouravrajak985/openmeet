@@ -2,6 +2,9 @@ import Redis from "ioredis";
 import { logger } from "./logger";
 import { config } from "./config";
 
+/** Prefix for all Redis keys to avoid collisions with other apps sharing the same Redis. */
+export const REDIS_KEY_PREFIX = "sherymeet:";
+
 /**
  * Shared distributed store for rate limiting and replay (nonce) protection.
  *

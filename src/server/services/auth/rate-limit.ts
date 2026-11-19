@@ -1,4 +1,4 @@
-import { getStore } from "../../utils/store";
+import { getStore, REDIS_KEY_PREFIX } from "../../utils/store";
 import { config } from "../../utils/config";
 
 export class RateLimitService {
@@ -23,20 +23,28 @@ export class RateLimitService {
     const store = getStore();
 
     // 1. Check Burst Limit (10 seconds)
-    const burstResult = await store.checkRateLimit(`rate:burst:${apiKey}`, limits.burstLimit, 10);
+    const burstResult = await store.checkRateLimit(
+      `${REDIS_KEY_PREFIX}rate:burst:${apiKey}`,
+      limits.burstLimit,
+      10,
+    );
     if (!burstResult.allowed) {
       return { allowed: false, limitType: "burst", remaining: 0, reset: burstResult.reset };
     }
 
     // 2. Check Minute Limit (60 seconds)
-    const minuteResult = await store.checkRateLimit(`rate:minute:${apiKey}`, limits.rateLimit, 60);
+    const minuteResult = await store.checkRateLimit(
+      `${REDIS_KEY_PREFIX}rate:minute:${apiKey}`,
+      limits.rateLimit,
+      60,
+    );
     if (!minuteResult.allowed) {
       return { allowed: false, limitType: "minute", remaining: 0, reset: minuteResult.reset };
     }
 
     // 3. Check Daily Limit (86400 seconds)
     const dailyResult = await store.checkRateLimit(
-      `rate:daily:${apiKey}`,
+      `${REDIS_KEY_PREFIX}rate:daily:${apiKey}`,
       limits.dailyLimit,
       86400,
     );
@@ -66,11 +74,19 @@ export class RateLimitService {
   ): Promise<{ allowed: boolean; reset?: number }> {
     const store = getStore();
 
-    const burst = await store.checkRateLimit(`rate:ip:burst:${ip}`, limits.burstPer10s, 10);
+    const burst = await store.checkRateLimit(
+      `${REDIS_KEY_PREFIX}rate:ip:burst:${ip}`,
+      limits.burstPer10s,
+      10,
+    );
     if (!burst.allowed) {
       return { allowed: false, reset: burst.reset };
     }
-    const minute = await store.checkRateLimit(`rate:ip:minute:${ip}`, limits.perMinute, 60);
+    const minute = await store.checkRateLimit(
+      `${REDIS_KEY_PREFIX}rate:ip:minute:${ip}`,
+      limits.perMinute,
+      60,
+    );
     if (!minute.allowed) {
       return { allowed: false, reset: minute.reset };
     }

@@ -249,8 +249,13 @@ ensure_host_rule() {
 # Renders the SFU boot script (LiveKit config + container start) and sets
 # SFU_USERDATA (base64). Needs: AWS_REGION ECR_REGISTRY API_KEY_PARAM
 # API_SECRET_PARAM REDIS_PARAM REDIS_ENDPOINT TURN_DOMAIN SFU_ECR_REPO WEBHOOK_URLS.
+# Optional: TURN_CERT_PARAM TURN_KEY_PARAM for TURN/TLS on port 5349.
 build_sfu_userdata() {
     local u
+    # SSM parameter names for TURN/TLS certs (optional)
+    TURN_CERT_PARAM="/${NAME_PREFIX}/turn/cert"
+    TURN_KEY_PARAM="/${NAME_PREFIX}/turn/key"
+
     WEBHOOK_YAML=""
     if [ -n "${WEBHOOK_URLS// /}" ]; then
         for u in $WEBHOOK_URLS; do
@@ -299,6 +304,26 @@ API_SECRET=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_SECRET_P
 REDIS_PASS=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${REDIS_PARAM} --with-decryption --query 'Parameter.Value' --output text)
 
 mkdir -p /etc/livekit
+
+# Check for TURN/TLS certificates (optional - enables port 5349 for corporate firewalls)
+TURN_TLS_CONFIG=""
+TURN_TLS_MOUNT=""
+TURN_CERT=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${TURN_CERT_PARAM} --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+TURN_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${TURN_KEY_PARAM} --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+if [ -n "\$TURN_CERT" ] && [ "\$TURN_CERT" != "None" ] && [ -n "\$TURN_KEY" ] && [ "\$TURN_KEY" != "None" ]; then
+    echo "TURN/TLS certificates found - enabling port 5349"
+    echo "\$TURN_CERT" > /etc/livekit/turn.crt
+    echo "\$TURN_KEY" > /etc/livekit/turn.key
+    chmod 600 /etc/livekit/turn.key
+    TURN_TLS_CONFIG="  tls_port: 5349
+  cert_file: /etc/livekit/turn.crt
+  key_file: /etc/livekit/turn.key"
+    TURN_TLS_MOUNT="-v /etc/livekit/turn.crt:/etc/livekit/turn.crt:ro -v /etc/livekit/turn.key:/etc/livekit/turn.key:ro"
+else
+    echo "TURN/TLS certificates not found in SSM - using UDP only (port 3478)"
+fi
+
 cat > /etc/livekit/config.yaml << EOFCONFIG
 port: 7880
 rtc:
@@ -316,13 +341,14 @@ turn:
   enabled: true
   domain: ${TURN_DOMAIN}
   udp_port: 3478
+\$TURN_TLS_CONFIG
 ${WEBHOOK_YAML}logging:
   level: info
 EOFCONFIG
 
 docker pull ${ECR_REGISTRY}/${SFU_ECR_REPO}:latest
 docker run -d --name sfu --restart always --network host \\
-  -v /etc/livekit/config.yaml:/etc/livekit/config.yaml:ro \\
+  -v /etc/livekit/config.yaml:/etc/livekit/config.yaml:ro \$TURN_TLS_MOUNT \\
   ${ECR_REGISTRY}/${SFU_ECR_REPO}:latest --config /etc/livekit/config.yaml
 EOFUSERDATA
     SFU_USERDATA=$(base64 -i /tmp/sfu-userdata.sh)

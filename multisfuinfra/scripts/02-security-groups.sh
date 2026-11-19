@@ -73,6 +73,8 @@ else
     aws ec2 authorize-security-group-ingress --group-id "$SFU_SG" --protocol tcp --port 3478 --cidr 0.0.0.0/0 >/dev/null
     echo "Adding UDP (7882) for inter-SFU relay..."
     aws ec2 authorize-security-group-ingress --group-id "$SFU_SG" --protocol udp --port 7882 --source-group "$SFU_SG" >/dev/null
+    echo "Adding TCP (5349) for TURN/TLS..."
+    aws ec2 authorize-security-group-ingress --group-id "$SFU_SG" --protocol tcp --port 5349 --cidr 0.0.0.0/0 >/dev/null
     echo "SFU rules added"
 fi
 

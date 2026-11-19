@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiErrorDetail } from "@/types/error-types";
 import { logger } from "./logger";
+import { RedisError } from "./store";
 
 /**
  * Standard API Error class extending native Error.
@@ -40,11 +41,7 @@ export class ApiResponse extends NextResponse {
   /**
    * Returns a standard success response with success: true and data payload.
    */
-  static success<T>(
-    data: T,
-    message: string = "Success",
-    statusCode: number = 200,
-  ) {
+  static success<T>(data: T, message: string = "Success", statusCode: number = 200) {
     return NextResponse.json(
       {
         statusCode,
@@ -61,22 +58,23 @@ export class ApiResponse extends NextResponse {
    */
   /**
    * Standard catch-block responder: ApiErrors pass through with their status
-   * and message; anything else is logged server-side and returned as the
-   * generic fallback so internal error details never reach the client.
+   * and message; RedisErrors return 503 Service Unavailable; anything else
+   * is logged server-side and returned as the generic fallback so internal
+   * error details never reach the client.
    */
   static fromError(error: unknown, fallbackMessage: string) {
     if (error instanceof ApiError) {
       return ApiResponse.failure(error.message, error.statusCode, error.errors);
     }
+    if (error instanceof RedisError) {
+      logger.error("Redis service unavailable", error);
+      return ApiResponse.failure("Service temporarily unavailable", 503);
+    }
     logger.error(fallbackMessage, error);
     return ApiResponse.failure(fallbackMessage, 500);
   }
 
-  static failure(
-    message: string,
-    statusCode: number = 500,
-    errors: ApiErrorDetail[] = [],
-  ) {
+  static failure(message: string, statusCode: number = 500, errors: ApiErrorDetail[] = []) {
     return NextResponse.json(
       {
         statusCode,

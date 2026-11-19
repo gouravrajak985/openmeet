@@ -77,7 +77,8 @@ class RedisAppStore implements AppStore {
       const result = await this.redis.set(key, value, "EX", ttlSeconds, "NX");
       return result === "OK";
     } catch (error) {
-      logger.error("Redis setNx failed", { key, error });
+      const errMsg = error instanceof Error ? error.message : String(error);
+      logger.error("Redis setNx failed", { key, error: errMsg });
       throw new RedisError("Redis connection failed", error);
     }
   }
@@ -115,7 +116,8 @@ class RedisAppStore implements AppStore {
 
       return { allowed: true, remaining: limit - count - 1, reset: windowSeconds };
     } catch (error) {
-      logger.error("Redis checkRateLimit failed", { key, error });
+      const errMsg = error instanceof Error ? error.message : String(error);
+      logger.error("Redis checkRateLimit failed", { key, error: errMsg });
       throw new RedisError("Redis connection failed", error);
     }
   }

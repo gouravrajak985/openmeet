@@ -34,9 +34,17 @@ export async function dbConnect() {
   }
 
   if (!cached.promise) {
+    // Pool sizing: the prod Atlas cluster is shared by 3 apps, so every server's
+    // pool comes out of one connection budget. A server needs about
+    // req/s × queries per request × query time connections at once:
+    // 100 req/s × 3 × ~25 ms ≈ 8, so 10 covers a busy server. Total for this app
+    // is max servers × (maxPoolSize + ~3 monitoring) — 20 × 13 = 260.
     const opts = {
       bufferCommands: false,
-      maxPoolSize: 100,
+      maxPoolSize: 10,
+      minPoolSize: 0, // hold no idle connections; release them to the other apps
+      maxIdleTimeMS: 60_000, // close a connection after 1 min unused
+      waitQueueTimeoutMS: 5_000, // pool busy: fail in 5 s instead of hanging the request
       serverSelectionTimeoutMS: 10_000,
       socketTimeoutMS: 45_000,
     };

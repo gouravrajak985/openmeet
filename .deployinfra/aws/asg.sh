@@ -380,20 +380,24 @@ LT_DATA=$(jq -nc \
     MetadataOptions: {HttpTokens: "required", HttpPutResponseHopLimit: 2},
     Monitoring: {Enabled: true},
     BlockDeviceMappings: [{DeviceName: "/dev/sda1", Ebs: {VolumeSize: 30, VolumeType: "gp3", Encrypted: true, DeleteOnTermination: true}}],
-    CreditSpecification: {CpuCredits: "unlimited"},
     TagSpecifications: [{ResourceType: "instance", Tags: [{Key: "Name", Value: $name}]}]
-  }')
+  }
+  # "Unlimited" CPU credits exist only on burstable types (t2/t3/t3a/t4g); any
+  # other type (e.g. m6i.xlarge) refuses to launch with it.
+  | if ($type | test("^t[234]")) then . + {CreditSpecification: {CpuCredits: "unlimited"}} else . end')
 LT_CHANGED=false
 if aws ec2 describe-launch-templates --region "$R" --launch-template-names "$LT_NAME" >/dev/null 2>&1; then
   CUR=$(aws ec2 describe-launch-template-versions --region "$R" --launch-template-name "$LT_NAME" \
     --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData' --output json \
-    | jq -c '{ImageId, InstanceType, IamInstanceProfile: {Name: .IamInstanceProfile.Name}, SecurityGroupIds, UserData, Monitoring: {Enabled: (.Monitoring.Enabled // false)}}')
-  WANT=$(echo "$LT_DATA" | jq -c '{ImageId, InstanceType, IamInstanceProfile, SecurityGroupIds, UserData, Monitoring}')
+    | jq -c '{ImageId, InstanceType, IamInstanceProfile: {Name: .IamInstanceProfile.Name}, SecurityGroupIds, UserData, Monitoring: {Enabled: (.Monitoring.Enabled // false)}, Credits: (.CreditSpecification.CpuCredits // null)}')
+  WANT=$(echo "$LT_DATA" | jq -c '{ImageId, InstanceType, IamInstanceProfile, SecurityGroupIds, UserData, Monitoring, Credits: (.CreditSpecification.CpuCredits // null)}')
   if [ "$CUR" = "$WANT" ]; then
     log_ok "Launch template up to date"
   else
+    # No --source-version: LT_DATA is the complete template, and copying from
+    # $Latest would carry over settings this version must drop (e.g. CPU credits).
     aws ec2 create-launch-template-version --region "$R" --launch-template-name "$LT_NAME" \
-      --source-version '$Latest' --launch-template-data "$LT_DATA" >/dev/null
+      --launch-template-data "$LT_DATA" >/dev/null
     LT_CHANGED=true
     log_ok "Launch template updated (new version)"
   fi
@@ -443,17 +447,23 @@ aws autoscaling put-scaling-policy --region "$R" --auto-scaling-group-name "$ASG
   --target-tracking-configuration "{\"PredefinedMetricSpecification\":{\"PredefinedMetricType\":\"ASGAverageCPUUtilization\"},\"TargetValue\":$CPU_TARGET}" >/dev/null
 ALB_LABEL="${ALB_ARN#*:loadbalancer/}"
 TG_LABEL="${TG_ARN#*:}"; TG_LABEL="${TG_LABEL#*:*:*:*:}"
+# ALBRequestCountPerTarget counts requests per MINUTE per server, while
+# REQ_TARGET is set in requests per SECOND, so convert (30 req/s -> 1800/min).
+REQ_TARGET_PER_MIN=$((REQ_TARGET * 60))
 if ! none "$(listener_arn 80)$(listener_arn 443)"; then
   aws autoscaling put-scaling-policy --region "$R" --auto-scaling-group-name "$ASG_NAME" \
     --policy-name sherymeet-requests-target --policy-type TargetTrackingScaling \
-    --target-tracking-configuration "{\"PredefinedMetricSpecification\":{\"PredefinedMetricType\":\"ALBRequestCountPerTarget\",\"ResourceLabel\":\"${ALB_LABEL}/${TG_LABEL}\"},\"TargetValue\":$REQ_TARGET}" >/dev/null
+    --target-tracking-configuration "{\"PredefinedMetricSpecification\":{\"PredefinedMetricType\":\"ALBRequestCountPerTarget\",\"ResourceLabel\":\"${ALB_LABEL}/${TG_LABEL}\"},\"TargetValue\":$REQ_TARGET_PER_MIN}" >/dev/null
 fi
-log_ok "Scale out when average CPU > ${CPU_TARGET}% or > ${REQ_TARGET} req/sec per server; scale in when quiet"
+log_ok "Scale out when average CPU > ${CPU_TARGET}% or > ${REQ_TARGET} req/sec (${REQ_TARGET_PER_MIN}/min) per server; scale in when quiet"
 
 log_step 9 "CloudWatch alarms"
+# Names match the alarms already live in AWS (sherymeet-cpu-high, ...), so a
+# rerun updates them instead of creating duplicates.
+ALARM_PREFIX="${SHERYMEET_ALARM_PREFIX:-sherymeet}"
 # CPU High Alarm
 aws cloudwatch put-metric-alarm --region "$R" \
-  --alarm-name "${ASG_NAME}-cpu-high" \
+  --alarm-name "${ALARM_PREFIX}-cpu-high" \
   --alarm-description "CPU usage above ${CPU_TARGET}% for ${ASG_NAME}" \
   --metric-name CPUUtilization \
   --namespace AWS/EC2 \
@@ -466,7 +476,7 @@ aws cloudwatch put-metric-alarm --region "$R" \
 
 # CPU Low Alarm (for scale-in awareness)
 aws cloudwatch put-metric-alarm --region "$R" \
-  --alarm-name "${ASG_NAME}-cpu-low" \
+  --alarm-name "${ALARM_PREFIX}-cpu-low" \
   --alarm-description "CPU usage below 30% for ${ASG_NAME}" \
   --metric-name CPUUtilization \
   --namespace AWS/EC2 \
@@ -479,15 +489,14 @@ aws cloudwatch put-metric-alarm --region "$R" \
 
 # Request Count High Alarm
 if ! none "$(listener_arn 80)$(listener_arn 443)"; then
-  REQ_THRESHOLD=$((REQ_TARGET * 60))  # Convert req/sec to req/min for alarm
   aws cloudwatch put-metric-alarm --region "$R" \
-    --alarm-name "${ASG_NAME}-requests-high" \
-    --alarm-description "Request count above ${REQ_TARGET}/sec per target" \
+    --alarm-name "${ALARM_PREFIX}-requests-high" \
+    --alarm-description "Request count above ${REQ_TARGET}/sec (${REQ_TARGET_PER_MIN}/min) per target" \
     --metric-name RequestCountPerTarget \
     --namespace AWS/ApplicationELB \
     --statistic Sum \
     --period 60 \
-    --threshold "$REQ_THRESHOLD" \
+    --threshold "$REQ_TARGET_PER_MIN" \
     --comparison-operator GreaterThanThreshold \
     --evaluation-periods 2 \
     --dimensions Name=TargetGroup,Value="$TG_LABEL" >/dev/null

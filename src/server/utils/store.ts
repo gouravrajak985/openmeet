@@ -24,7 +24,20 @@ export class RedisError extends Error {
  * instances. There is no in-memory fallback: if Redis is unreachable, calls
  * throw and are surfaced as a 5xx by the central error handler (see
  * run-middlewares.ts) rather than silently degrading to per-process state.
+ * The browser-facing per-IP limit is the exception: it lets the request
+ * through when Redis fails (see ip-rate-limit-middleware.ts).
+ *
+ * Every command has a time limit. Without one, a connection the network
+ * dropped silently (production, 18 Nov 2026: requests hung until the load
+ * balancer returned 504) never errors, so every request waits forever.
  */
+
+/** A Redis command gets this long to answer before it fails with a RedisError. */
+const COMMAND_TIMEOUT_MS = 2_000;
+/** Idle time before the OS starts TCP keepalive probes, to notice a dead peer. */
+const KEEPALIVE_MS = 10_000;
+/** At most one forced reconnect in this window, so a burst of timeouts reconnects once. */
+const RECONNECT_COOLDOWN_MS = 5_000;
 
 export interface RateLimitResult {
   allowed: boolean;
@@ -48,16 +61,33 @@ export interface AppStore {
 
 class RedisAppStore implements AppStore {
   private redis: Redis;
+  private lastReconnectAt = 0;
 
   constructor(url: string) {
     this.redis = new Redis(url, {
       maxRetriesPerRequest: 2,
       connectTimeout: 5_000,
+      commandTimeout: COMMAND_TIMEOUT_MS,
+      keepAlive: KEEPALIVE_MS,
       lazyConnect: true,
     });
     this.redis.on("error", (err) => {
       logger.error("Redis connection error", err);
     });
+  }
+
+  /**
+   * A command timed out: the connection is probably dead without the socket
+   * knowing it. Drop it so ioredis opens a fresh one, and the next request gets
+   * a working connection instead of timing out too.
+   */
+  private reconnectIfTimedOut(error: unknown): void {
+    if (!(error instanceof Error) || !/timed out/i.test(error.message)) return;
+    const now = Date.now();
+    if (now - this.lastReconnectAt < RECONNECT_COOLDOWN_MS) return;
+    this.lastReconnectAt = now;
+    logger.warn("Redis command timed out; reconnecting");
+    this.redis.disconnect(true);
   }
 
   async connect(): Promise<void> {
@@ -79,6 +109,7 @@ class RedisAppStore implements AppStore {
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error);
       logger.error("Redis setNx failed", { key, error: errMsg });
+      this.reconnectIfTimedOut(error);
       throw new RedisError("Redis connection failed", error);
     }
   }
@@ -118,6 +149,7 @@ class RedisAppStore implements AppStore {
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error);
       logger.error("Redis checkRateLimit failed", { key, error: errMsg });
+      this.reconnectIfTimedOut(error);
       throw new RedisError("Redis connection failed", error);
     }
   }

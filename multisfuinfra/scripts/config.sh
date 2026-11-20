@@ -18,7 +18,9 @@ export PRIVATE_SUBNET_1_CIDR="10.0.10.0/24"
 export PRIVATE_SUBNET_2_CIDR="10.0.11.0/24"
 
 # Instance types
-export SFU_INSTANCE_TYPE="m6i.8xlarge"
+# c6i.2xlarge (8 vCPU, 16 GB, 3.1 Gbps baseline, $0.34/h): load-tested with relay at
+# 550 students per node, ~23% CPU, ~0.8 Gbit/s out, 0% screen loss. Was m6i.8xlarge ($1.616/h).
+export SFU_INSTANCE_TYPE="c6i.2xlarge"
 export INGRESS_INSTANCE_TYPE="m6i.2xlarge"
 export EGRESS_INSTANCE_TYPE="m6i.2xlarge"
 
@@ -26,8 +28,19 @@ export EGRESS_INSTANCE_TYPE="m6i.2xlarge"
 # SFU_MIN=2 ensures multi-node PSRPC via Redis (single-node local bus has streaming issues)
 export SFU_MIN=2
 export SFU_MAX=50
-export INGRESS_MIN=1
-export INGRESS_MAX=5
+
+# Cascading SFU (relay): a class fills one SFU node up to this many students,
+# then new students go to the next node; the host's media is relayed between
+# nodes once (UDP SFU_RELAY_PORT, open only between SFU nodes).
+# Load test (c6i.2xlarge): 550 per node at ~23% CPU, 0% screen loss.
+# After changing: update-sfu-config, then a rolling refresh OUTSIDE class hours
+# (old and new nodes must not share a live class while relay is being switched on).
+export SFU_RELAY_ENABLED=true
+export SFU_RELAY_PORT=7890
+export SFU_RELAY_MAX_PER_NODE=500
+# Ingress (RTMP/WHIP) is not used by the app for now: no servers. Set back to 1/5 to re-enable.
+export INGRESS_MIN=0
+export INGRESS_MAX=0
 export EGRESS_MIN=1
 export EGRESS_MAX=5
 
@@ -47,15 +60,17 @@ export NAME_PREFIX="${PROJECT_NAME}-${ENVIRONMENT}"
 # Subdomains
 export SFU_DOMAIN="sfu.${DOMAIN_NAME}"
 export WHIP_DOMAIN="whip.${DOMAIN_NAME}"
-export TURN_DOMAIN="turn.${DOMAIN_NAME}"   # fallback name: points at every TURN Elastic IP
+export TURN_DOMAIN="turn.${DOMAIN_NAME}"   # shared fallback name: one entry per running SFU node
 
-# TURN per node. Each SFU node claims one Elastic IP "slot" at boot and advertises
-# its own name turn-<slot>.DOMAIN_NAME, so students always reach TURN on the node
-# that hosts their room (LiveKit only relays to media ports on its own host), and
-# the address never changes when a node is replaced. Run `setup-turn` to create the
-# Elastic IPs and DNS records. Nodes beyond TURN_SLOTS fall back to TURN_DOMAIN.
-export TURN_SLOTS="${TURN_SLOTS:-$SFU_MIN}"
-export TURN_EIP_PURPOSE="${PROJECT_NAME}-${ENVIRONMENT}-sfu-turn"
+# TURN per node. At boot each SFU node registers its own DNS name
+# ${TURN_NODE_PREFIX}<instance-id>.DOMAIN_NAME -> its public IP, and advertises that
+# name, so a student's TURN connection always reaches the node hosting their room
+# (LiveKit only relays to media ports on its own host). No Elastic IPs: this works
+# with zero-downtime refreshes, where new nodes boot while the old ones still run.
+# Each node also adds itself to TURN_DOMAIN (multi-value, one entry per node).
+# `setup-turn` lists these records and removes entries of nodes that are gone.
+export TURN_NODE_PREFIX="turn-"
+export TURN_DNS_TTL=60
 # TURN/TLS on 443: strict college/office firewalls only allow outbound TCP 443.
 export TURN_TLS_PORT=443
 export EGRESS_DOMAIN="egress.${DOMAIN_NAME}"
@@ -119,9 +134,9 @@ export INGRESS_ECR_REPO="${NAME_PREFIX}-ingress"
 export EGRESS_ECR_REPO="${NAME_PREFIX}-egress"
 
 # Source Code Paths (relative to infra/scripts)
-export SFU_SRC_PATH="../../sfu"
-export INGRESS_SRC_PATH="../../ingress"
-export EGRESS_SRC_PATH="../../egress"
+export SFU_SRC_PATH="../../../sherymeet-sfu"   # the SFU fork repo, next to this repo
+export INGRESS_SRC_PATH="../../../sherymeet-ingress"   # ingress fork repo, next to this repo
+export EGRESS_SRC_PATH="../../../sherymeet-egress"     # egress fork repo, next to this repo
 
 # ============================================================================
 # HELPER FUNCTIONS

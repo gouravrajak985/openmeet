@@ -1,19 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  KeyRound,
-  Plus,
-  Loader2,
-  Copy,
-  CheckCircle,
-  Trash2,
-  RefreshCw,
-  X,
-  AlertTriangle,
-} from "lucide-react";
+import { KeyRound, Plus, Loader2, Copy, CheckCircle, Trash2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { formatDateTime } from "@/lib/dashboard-format";
+import {
+  ConfirmDialog,
+  EmptyState,
+  ListSkeleton,
+  Modal,
+  Notice,
+  PageHeader,
+  buttonStyles,
+} from "@/components/dashboard/ui";
 
 interface ApiKeyItem {
   name: string;
@@ -39,8 +38,6 @@ interface RevealedSecret {
 const emptyForm = {
   name: "",
   domains: "",
-  allowRecording: false,
-  allowTranscription: false,
   rateLimit: "",
   burstLimit: "",
   dailyLimit: "",
@@ -84,7 +81,7 @@ export default function ApiKeysTab() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
-      toast.success("Copied to clipboard!");
+      toast.success("Copied");
       setTimeout(() => setCopiedField(null), 2000);
     } catch {
       toast.error("Failed to copy");
@@ -109,8 +106,6 @@ export default function ApiKeysTab() {
         body: JSON.stringify({
           name: form.name.trim(),
           allowedDomains,
-          allowRecording: form.allowRecording,
-          allowTranscription: form.allowTranscription,
           rateLimit: form.rateLimit ? Number(form.rateLimit) : undefined,
           burstLimit: form.burstLimit ? Number(form.burstLimit) : undefined,
           dailyLimit: form.dailyLimit ? Number(form.dailyLimit) : undefined,
@@ -180,364 +175,334 @@ export default function ApiKeysTab() {
     }
   };
 
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-4 sm:mb-6 gap-3 flex-wrap">
-        <h2 className="text-lg sm:text-xl font-bold text-md-on-surface">
-          API Keys
-          {keys.length > 0 && (
-            <span className="ml-2 text-sm font-medium text-md-on-surface-variant">
-              {keys.length}
-            </span>
-          )}
-        </h2>
-        <button
-          onClick={() => {
-            setForm(emptyForm);
-            setShowCreateModal(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full text-sm font-medium transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          New API Key
-        </button>
-      </div>
+  const inputClass =
+    "mt-1.5 w-full px-3 py-2 rounded-xl bg-md-surface-container-low border border-md-outline-variant text-sm text-md-on-surface placeholder:text-md-on-surface-variant/70 focus:outline-none focus:border-md-primary";
 
-      <p className="text-xs text-md-on-surface-variant mb-4">
-        Settings are fixed once a key is created. To change domains, permissions, or rate limits,
-        revoke the key and create a new one.
-      </p>
+  const activeKeys = keys.filter((k) => !k.revoked);
+  const revokedKeys = keys.filter((k) => k.revoked);
 
-      {isLoading ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 animate-spin text-md-primary" />
-        </div>
-      ) : keys.length === 0 ? (
-        <div className="text-center py-8 text-sm sm:text-base text-md-on-surface-variant">
-          No API keys yet. Create one to integrate with the SheryMeet API.
-        </div>
-      ) : (
-        <div className="space-y-2 sm:space-y-3">
-          {keys.map((key) => (
-            <div
-              key={key.apiKey}
-              className="bg-md-surface-container border border-md-outline-variant rounded-xl p-3 sm:p-4"
-            >
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                    <span className="font-medium text-md-on-surface truncate">{key.name}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        key.revoked
-                          ? "bg-md-outline-variant/30 text-md-on-surface-variant"
-                          : "bg-green-500/20 text-green-400"
-                      }`}
-                    >
-                      {key.revoked ? "Revoked" : "Active"}
-                    </span>
-                    {key.allowRecording && (
-                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-md-tertiary/20 text-md-tertiary">
-                        Recording
-                      </span>
-                    )}
-                    {key.allowTranscription && (
-                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-md-tertiary/20 text-md-tertiary">
-                        Transcription
-                      </span>
-                    )}
-                  </div>
+  const newKeyButton = (
+    <button
+      onClick={() => {
+        setForm(emptyForm);
+        setShowCreateModal(true);
+      }}
+      className={buttonStyles.primary}
+    >
+      <Plus className="w-4 h-4" />
+      New API key
+    </button>
+  );
 
-                  <div className="flex items-center gap-1.5 mb-1.5">
-                    <code className="text-xs font-mono text-md-on-surface-variant truncate">
-                      {key.apiKey}
-                    </code>
-                    <button
-                      onClick={() => copyToClipboard(key.apiKey, key.apiKey)}
-                      className="p-1 hover:bg-md-surface-container-high rounded-md transition-colors shrink-0"
-                      title="Copy API key"
-                    >
-                      {copiedField === key.apiKey ? (
-                        <CheckCircle className="w-3.5 h-3.5 text-md-primary" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5 text-md-on-surface-variant" />
-                      )}
-                    </button>
-                  </div>
-
-                  <p className="text-xs text-md-on-surface-variant">
-                    {key.allowedDomains.length > 0
-                      ? `Domains: ${key.allowedDomains.join(", ")}`
-                      : "No domain restriction"}
-                    {" · "}
-                    {key.rateLimit}/min, {key.burstLimit}/10s, {key.dailyLimit}/day
-                    {" · "}
-                    Created {formatDateTime(key.createdAt)}
-                  </p>
-                </div>
-
-                {!key.revoked && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => setConfirmAction({ apiKey: key.apiKey, kind: "rotate" })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-md-surface-container-high text-md-on-surface rounded-lg hover:bg-md-outline-variant/30 transition-colors"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Rotate
-                    </button>
-                    <button
-                      onClick={() => setConfirmAction({ apiKey: key.apiKey, kind: "revoke" })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-md-error-container text-md-on-error-container rounded-lg hover:opacity-80 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Revoke
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Create modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto animate-fade-in">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-md-on-surface flex items-center gap-2">
-                <KeyRound className="w-5 h-5" />
-                New API Key
-              </h2>
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="p-1 hover:bg-md-surface-container-high rounded-lg transition-colors"
-              >
-                <X className="w-5 h-5 text-md-on-surface-variant" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm font-medium text-md-on-surface">Name</label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Production backend"
-                  className="mt-1.5 w-full px-3 py-2 rounded-lg bg-md-surface border border-md-outline-variant text-sm text-md-on-surface focus:outline-none focus:border-md-primary"
-                />
-              </div>
-
-              <div>
-                <label className="text-sm font-medium text-md-on-surface">Allowed domains</label>
-                <textarea
-                  value={form.domains}
-                  onChange={(e) => setForm({ ...form, domains: e.target.value })}
-                  placeholder="example.com, app.example.com"
-                  rows={2}
-                  className="mt-1.5 w-full px-3 py-2 rounded-lg bg-md-surface border border-md-outline-variant text-sm text-md-on-surface focus:outline-none focus:border-md-primary resize-none"
-                />
-                <p className="mt-1 text-xs text-md-on-surface-variant">
-                  Comma separated. Leave blank to allow any domain.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.allowRecording}
-                    onChange={(e) => setForm({ ...form, allowRecording: e.target.checked })}
-                    className="accent-md-primary"
-                  />
-                  <span className="text-sm text-md-on-surface">Allow recording</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.allowTranscription}
-                    onChange={(e) => setForm({ ...form, allowTranscription: e.target.checked })}
-                    className="accent-md-primary"
-                  />
-                  <span className="text-sm text-md-on-surface">Allow transcription</span>
-                </label>
-              </div>
-
-              <div>
-                <label className="text-sm font-medium text-md-on-surface">Rate limits</label>
-                <div className="mt-1.5 grid grid-cols-3 gap-2">
-                  <div>
-                    <input
-                      type="number"
-                      min={1}
-                      value={form.rateLimit}
-                      onChange={(e) => setForm({ ...form, rateLimit: e.target.value })}
-                      placeholder="100"
-                      className="w-full px-2.5 py-2 rounded-lg bg-md-surface border border-md-outline-variant text-sm text-md-on-surface focus:outline-none focus:border-md-primary"
-                    />
-                    <p className="mt-1 text-[11px] text-md-on-surface-variant">req/min</p>
-                  </div>
-                  <div>
-                    <input
-                      type="number"
-                      min={1}
-                      value={form.burstLimit}
-                      onChange={(e) => setForm({ ...form, burstLimit: e.target.value })}
-                      placeholder="20"
-                      className="w-full px-2.5 py-2 rounded-lg bg-md-surface border border-md-outline-variant text-sm text-md-on-surface focus:outline-none focus:border-md-primary"
-                    />
-                    <p className="mt-1 text-[11px] text-md-on-surface-variant">req/10s</p>
-                  </div>
-                  <div>
-                    <input
-                      type="number"
-                      min={1}
-                      value={form.dailyLimit}
-                      onChange={(e) => setForm({ ...form, dailyLimit: e.target.value })}
-                      placeholder="50000"
-                      className="w-full px-2.5 py-2 rounded-lg bg-md-surface border border-md-outline-variant text-sm text-md-on-surface focus:outline-none focus:border-md-primary"
-                    />
-                    <p className="mt-1 text-[11px] text-md-on-surface-variant">req/day</p>
-                  </div>
-                </div>
-                <p className="mt-1.5 text-xs text-md-on-surface-variant">
-                  Leave blank to use the defaults shown as placeholders.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={() => setShowCreateModal(false)}
-                className="flex-1 px-4 py-3 border border-md-outline-variant rounded-full text-md-on-surface font-medium hover:bg-md-surface-container-high transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreate}
-                disabled={isCreating}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 bg-md-primary text-md-on-primary rounded-full font-medium hover:bg-md-primary-hover transition-colors disabled:opacity-50"
-              >
-                {isCreating ? <Loader2 className="w-4 h-4 animate-spin" /> : "Create"}
-              </button>
-            </div>
+  const renderKey = (key: ApiKeyItem) => (
+    <li
+      key={key.apiKey}
+      className={`px-4 sm:px-5 py-4 border-b border-md-outline-variant last:border-b-0 ${key.revoked ? "opacity-60" : ""}`}
+    >
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-md-on-surface truncate">{key.name}</span>
+            {key.revoked && (
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-md-surface-container-highest text-md-on-surface-variant">
+                Revoked
+              </span>
+            )}
           </div>
-        </div>
-      )}
 
-      {/* One-time secret reveal */}
-      {revealedSecret && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6 max-w-md w-full animate-fade-in">
-            <div className="flex items-center gap-2 text-md-primary mb-2">
-              <CheckCircle className="w-5 h-5" />
-              <h2 className="text-lg font-bold text-md-on-surface">{revealedSecret.title}</h2>
-            </div>
-            <p className="text-sm text-md-error mb-4">
-              Copy this secret now — it will not be shown again.
-            </p>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-medium text-md-on-surface-variant">API Key</label>
-                <div className="mt-1 flex items-center gap-1.5 rounded-lg bg-md-surface-container-low border border-md-outline-variant/50 pl-3 pr-1 py-1">
-                  <input
-                    readOnly
-                    value={revealedSecret.apiKey}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 bg-transparent text-sm text-md-on-surface truncate focus:outline-none"
-                  />
-                  <button
-                    onClick={() => copyToClipboard(revealedSecret.apiKey, "reveal-key")}
-                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
-                  >
-                    {copiedField === "reveal-key" ? (
-                      <CheckCircle className="w-4 h-4 text-md-primary" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-md-on-surface-variant">Secret</label>
-                <div className="mt-1 flex items-center gap-1.5 rounded-lg bg-md-surface-container-low border border-md-outline-variant/50 pl-3 pr-1 py-1">
-                  <input
-                    readOnly
-                    value={revealedSecret.secret}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 bg-transparent text-sm text-md-on-surface truncate focus:outline-none"
-                  />
-                  <button
-                    onClick={() => copyToClipboard(revealedSecret.secret, "reveal-secret")}
-                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
-                  >
-                    {copiedField === "reveal-secret" ? (
-                      <CheckCircle className="w-4 h-4 text-md-primary" />
-                    ) : (
-                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
+          <div className="mt-2 inline-flex items-center gap-1 max-w-full rounded-lg bg-md-surface-container-low border border-md-outline-variant/60 pl-2.5 pr-1 py-0.5">
+            <code className="text-xs font-mono text-md-on-surface-variant truncate">
+              {key.apiKey}
+            </code>
             <button
-              onClick={() => setRevealedSecret(null)}
-              className="mt-6 w-full px-4 py-3 bg-md-primary text-md-on-primary rounded-full font-medium hover:bg-md-primary-hover transition-colors"
+              onClick={() => copyToClipboard(key.apiKey, key.apiKey)}
+              className="p-1.5 hover:bg-md-surface-container-high rounded-md transition-colors shrink-0"
+              aria-label={`Copy API key ${key.name}`}
+              title="Copy API key"
             >
-              I&apos;ve copied it, close
+              {copiedField === key.apiKey ? (
+                <CheckCircle className="w-3.5 h-3.5 text-md-primary" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-md-on-surface-variant" />
+              )}
             </button>
           </div>
+
+          <dl className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-1.5 text-xs">
+            <div className="flex gap-1.5 min-w-0">
+              <dt className="text-md-on-surface-variant shrink-0">Domains</dt>
+              <dd className="text-md-on-surface truncate" title={key.allowedDomains.join(", ")}>
+                {key.allowedDomains.length > 0 ? key.allowedDomains.join(", ") : "Any"}
+              </dd>
+            </div>
+            <div className="flex gap-1.5">
+              <dt className="text-md-on-surface-variant shrink-0">Limits</dt>
+              <dd className="text-md-on-surface tabular-nums">
+                {key.rateLimit}/min · {key.burstLimit}/10s · {key.dailyLimit}/day
+              </dd>
+            </div>
+            <div className="flex gap-1.5">
+              <dt className="text-md-on-surface-variant shrink-0">Created</dt>
+              <dd className="text-md-on-surface">{formatDateTime(key.createdAt)}</dd>
+            </div>
+            <div className="flex gap-1.5 sm:col-span-3">
+              <dt className="text-md-on-surface-variant shrink-0">Permissions</dt>
+              <dd className="text-md-on-surface">
+                {[key.allowRecording && "Recording", key.allowTranscription && "Transcription"]
+                  .filter(Boolean)
+                  .join(", ") || "None"}
+              </dd>
+            </div>
+          </dl>
         </div>
+
+        {!key.revoked && (
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => setConfirmAction({ apiKey: key.apiKey, kind: "rotate" })}
+              className={buttonStyles.ghost}
+            >
+              <RefreshCw className="w-4 h-4" />
+              Rotate secret
+            </button>
+            <button
+              onClick={() => setConfirmAction({ apiKey: key.apiKey, kind: "revoke" })}
+              className="inline-flex items-center justify-center gap-2 rounded-full text-sm font-medium px-3 py-1.5 text-md-on-surface-variant hover:text-md-error hover:bg-md-error/10 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              Revoke
+            </button>
+          </div>
+        )}
+      </div>
+    </li>
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title="API keys"
+        description="Let your backend create meetings and embed them in your product. Each key has its own domains and rate limits."
+        actions={activeKeys.length > 0 ? newKeyButton : undefined}
+      />
+
+      {isLoading ? (
+        <ListSkeleton rows={2} />
+      ) : (
+        <>
+          {activeKeys.length === 0 ? (
+            <EmptyState
+              icon={KeyRound}
+              title={revokedKeys.length > 0 ? "No active API keys" : "No API keys yet"}
+              description="Create a key to call the SheryMeet API from your server. You'll see the secret once, right after creating it."
+              action={newKeyButton}
+            />
+          ) : (
+            <Notice tone="info">
+              A key&apos;s settings can&apos;t be edited. To change domains, permissions or limits,
+              create a new key and revoke the old one.
+            </Notice>
+          )}
+
+          {activeKeys.length > 0 && (
+            <ul className="rounded-2xl border border-md-outline-variant bg-md-surface-container overflow-hidden">
+              {activeKeys.map(renderKey)}
+            </ul>
+          )}
+
+          {revokedKeys.length > 0 && (
+            <details className="mt-6 group">
+              <summary className="cursor-pointer list-none inline-flex items-center gap-2 text-sm font-medium text-md-on-surface-variant hover:text-md-on-surface px-1">
+                <span className="transition-transform group-open:rotate-90" aria-hidden>
+                  ›
+                </span>
+                Revoked keys
+                <span className="text-xs">{revokedKeys.length}</span>
+              </summary>
+              <ul className="mt-2 rounded-2xl border border-md-outline-variant bg-md-surface-container overflow-hidden">
+                {revokedKeys.map(renderKey)}
+              </ul>
+            </details>
+          )}
+        </>
       )}
 
-      {/* Revoke / rotate confirmation */}
-      {confirmAction && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-6 max-w-sm w-full animate-fade-in">
-            <div className="flex items-center gap-2 text-md-error mb-2">
-              <AlertTriangle className="w-5 h-5" />
-              <h2 className="text-lg font-bold text-md-on-surface">
-                {confirmAction.kind === "revoke" ? "Revoke this key?" : "Rotate this secret?"}
-              </h2>
-            </div>
-            <p className="text-sm text-md-on-surface-variant mb-6">
-              {confirmAction.kind === "revoke"
-                ? "This is immediate and cannot be undone. Any integration using this key will stop working right away."
-                : "This immediately invalidates the current secret. Any integration using the old secret will stop working until updated."}
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setConfirmAction(null)}
-                disabled={isActing}
-                className="flex-1 px-4 py-2.5 border border-md-outline-variant rounded-full text-md-on-surface font-medium hover:bg-md-surface-container-high transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() =>
-                  confirmAction.kind === "revoke"
-                    ? handleRevoke(confirmAction.apiKey)
-                    : handleRotate(confirmAction.apiKey)
-                }
-                disabled={isActing}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-md-error-container text-md-on-error-container rounded-full font-medium hover:opacity-80 transition-colors disabled:opacity-50"
-              >
-                {isActing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : confirmAction.kind === "revoke" ? (
-                  "Revoke"
-                ) : (
-                  "Rotate"
-                )}
-              </button>
-            </div>
+      {/* Create */}
+      <Modal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="New API key"
+        description="These settings are fixed once the key is created. Recording and transcription access need platform approval — contact support to enable them on a key."
+        icon={KeyRound}
+        dismissible={!isCreating}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              disabled={isCreating}
+              className={buttonStyles.secondary}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="create-api-key"
+              disabled={isCreating || !form.name.trim()}
+              className={buttonStyles.primary}
+            >
+              {isCreating && <Loader2 className="w-4 h-4 animate-spin" />}
+              Create key
+            </button>
+          </>
+        }
+      >
+        <form
+          id="create-api-key"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleCreate();
+          }}
+          className="space-y-5"
+        >
+          <div>
+            <label htmlFor="key-name" className="text-sm font-medium text-md-on-surface">
+              Name
+            </label>
+            <input
+              id="key-name"
+              type="text"
+              data-autofocus
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Production backend"
+              className={inputClass}
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="key-domains" className="text-sm font-medium text-md-on-surface">
+              Allowed domains
+            </label>
+            <textarea
+              id="key-domains"
+              value={form.domains}
+              onChange={(e) => setForm({ ...form, domains: e.target.value })}
+              placeholder="example.com, app.example.com"
+              rows={2}
+              aria-describedby="key-domains-hint"
+              className={`${inputClass} resize-none`}
+            />
+            <p id="key-domains-hint" className="mt-1 text-xs text-md-on-surface-variant">
+              Separate with commas or new lines. Leave blank to allow any domain.
+            </p>
+          </div>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-md-on-surface">Rate limits</legend>
+            <p className="text-xs text-md-on-surface-variant mt-0.5">
+              Leave blank to use the defaults shown.
+            </p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["rateLimit", "Per minute", "100"],
+                  ["burstLimit", "Per 10 seconds", "20"],
+                  ["dailyLimit", "Per day", "50000"],
+                ] as const
+              ).map(([field, label, placeholder]) => (
+                <label key={field} className="block">
+                  <span className="text-xs text-md-on-surface-variant">{label}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={form[field]}
+                    onChange={(e) => setForm({ ...form, [field]: e.target.value })}
+                    placeholder={placeholder}
+                    className={`${inputClass} mt-1 tabular-nums`}
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </form>
+      </Modal>
+
+      {/* One-time secret reveal */}
+      <Modal
+        open={revealedSecret !== null}
+        onClose={() => setRevealedSecret(null)}
+        title={revealedSecret?.title ?? ""}
+        description="Copy the secret now and store it somewhere safe. It won't be shown again."
+        icon={CheckCircle}
+        dismissible={false}
+        footer={
+          <button
+            type="button"
+            onClick={() => setRevealedSecret(null)}
+            className={buttonStyles.primary}
+          >
+            I&apos;ve saved the secret
+          </button>
+        }
+      >
+        {revealedSecret && (
+          <div className="space-y-4">
+            {(
+              [
+                ["API key", revealedSecret.apiKey, "reveal-key"],
+                ["Secret", revealedSecret.secret, "reveal-secret"],
+              ] as const
+            ).map(([label, value, field]) => (
+              <div key={field}>
+                <p className="text-xs font-medium text-md-on-surface-variant">{label}</p>
+                <div className="mt-1 flex items-center gap-1.5 rounded-xl bg-md-surface-container-low border border-md-outline-variant pl-3 pr-1 py-1">
+                  <input
+                    readOnly
+                    value={value}
+                    aria-label={label}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="flex-1 min-w-0 bg-transparent font-mono text-sm text-md-on-surface truncate focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(value, field)}
+                    className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors shrink-0"
+                    aria-label={`Copy ${label}`}
+                  >
+                    {copiedField === field ? (
+                      <CheckCircle className="w-4 h-4 text-md-primary" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-md-on-surface-variant" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      {/* Revoke / rotate */}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={confirmAction?.kind === "rotate" ? "Rotate this secret?" : "Revoke this key?"}
+        description={
+          confirmAction?.kind === "rotate"
+            ? "The current secret stops working immediately. Update your integration with the new secret right after."
+            : "Any integration using this key stops working immediately. This can't be undone."
+        }
+        confirmLabel={confirmAction?.kind === "rotate" ? "Rotate secret" : "Revoke key"}
+        isPending={isActing}
+        onConfirm={() =>
+          confirmAction &&
+          (confirmAction.kind === "revoke"
+            ? handleRevoke(confirmAction.apiKey)
+            : handleRotate(confirmAction.apiKey))
+        }
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

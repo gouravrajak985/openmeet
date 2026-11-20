@@ -52,3 +52,4 @@ packages/*/dist
 /.next-*/
 
 /tests
+start-dev.command

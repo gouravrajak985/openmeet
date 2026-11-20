@@ -48,3 +48,12 @@ export function formatDuration(
   if (mins < 60) return `${mins} min`;
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
+
+/** Recording length from a duration in seconds, e.g. "12m 5s". */
+export function formatSecondsDuration(seconds?: number): string {
+  if (!seconds) return "—";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  if (mins >= 60) return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}

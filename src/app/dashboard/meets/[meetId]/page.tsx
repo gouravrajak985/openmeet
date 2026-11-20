@@ -10,7 +10,6 @@ import {
   CheckCircle,
   Loader2,
   Square,
-  Clock,
   Play,
   ExternalLink,
   Radio,
@@ -24,7 +23,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { formatDateTime, formatDuration } from "@/lib/dashboard-format";
+import { formatDateTime, formatDuration, formatSecondsDuration } from "@/lib/dashboard-format";
+import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { useDashboardSession } from "@/components/dashboard/DashboardSessionContext";
+import { ConfirmDialog, EmptyState, StatusBadge, buttonStyles } from "@/components/dashboard/ui";
 
 interface SessionRecording {
   egressId: string;
@@ -44,13 +46,6 @@ const recordingStatusLabel: Record<SessionRecording["recordingStatus"], string> 
   failed: "Failed",
   aborted: "Aborted",
 };
-
-function formatSecondsDuration(seconds?: number): string {
-  if (!seconds) return "—";
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-}
 
 interface MeetDetails {
   meetCode: string;
@@ -80,16 +75,6 @@ const joinHint = {
   either: "Participants choose Google sign-in or a phone OTP, then wait for your approval.",
 } as const;
 
-const statusConfig = {
-  scheduled: { label: "Scheduled", color: "bg-yellow-500/20 text-yellow-400", icon: Clock },
-  active: { label: "Live", color: "bg-green-500/20 text-green-400", icon: Play },
-  ended: {
-    label: "Ended",
-    color: "bg-md-outline-variant/30 text-md-on-surface-variant",
-    icon: Square,
-  },
-};
-
 function Card({
   icon: Icon,
   title,
@@ -114,6 +99,8 @@ export default function MeetDetailPage() {
   const params = useParams();
   const router = useRouter();
   const meetId = params.meetId as string;
+  const session = useDashboardSession();
+  const [confirmEnd, setConfirmEnd] = useState(false);
 
   const [meet, setMeet] = useState<MeetDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -230,7 +217,8 @@ export default function MeetDetailPage() {
       const data = await res.json();
 
       if (data.success) {
-        toast.success("Meet ended successfully");
+        toast.success(`${meet?.type === "webinar" ? "Webinar" : "Meeting"} ended`);
+        setConfirmEnd(false);
         setMeet((prev) =>
           prev ? { ...prev, status: "ended", endedAt: new Date().toISOString() } : null,
         );
@@ -244,35 +232,54 @@ export default function MeetDetailPage() {
     }
   };
 
-  if (isLoading) {
+  if (isLoading || error || !meet) {
     return (
-      <div className="min-h-screen bg-md-surface flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-md-primary" />
+      <div className="min-h-screen bg-md-surface">
+        <DashboardHeader
+          session={session}
+          leading={
+            <button
+              onClick={() => router.push("/dashboard")}
+              className={buttonStyles.icon}
+              aria-label="Back to dashboard"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          }
+        />
+        <main className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10">
+          {isLoading ? (
+            <div className="space-y-5" aria-busy="true" aria-label="Loading">
+              <div className="h-5 w-40 rounded-full bg-md-surface-container-high animate-pulse" />
+              <div className="h-10 w-72 rounded-lg bg-md-surface-container-high animate-pulse" />
+              <div className="grid gap-5 lg:grid-cols-3">
+                <div className="lg:col-span-2 h-56 rounded-2xl bg-md-surface-container animate-pulse" />
+                <div className="h-56 rounded-2xl bg-md-surface-container animate-pulse" />
+              </div>
+            </div>
+          ) : (
+            <EmptyState
+              icon={AlertCircle}
+              title="We couldn't open this session"
+              description={`${error || "Session not found"}. It may have been removed, or the link may be wrong.`}
+              action={
+                <Link href="/dashboard" className={buttonStyles.secondary}>
+                  Back to dashboard
+                </Link>
+              }
+            />
+          )}
+        </main>
       </div>
     );
   }
 
-  if (error || !meet) {
-    return (
-      <div className="min-h-screen bg-md-surface flex flex-col items-center justify-center p-6">
-        <p className="text-md-error mb-4">{error || "Meet not found"}</p>
-        <button
-          onClick={() => router.push("/dashboard")}
-          className="text-md-primary hover:underline"
-        >
-          Back to Dashboard
-        </button>
-      </div>
-    );
-  }
-
-  const status = statusConfig[meet.status];
-  const StatusIcon = status.icon;
   const isWebinar = meet.type === "webinar";
   const isRegistered = isWebinar && meet.joinType === "registered";
   const registrationMethod = meet.registrationMethod ?? "google";
   const TypeIcon = isWebinar ? Radio : Video;
-  const typeLabel = isWebinar ? "Webinar" : "Meet";
+  const typeLabel = isWebinar ? "Webinar" : "Meeting";
+  const backHref = `/dashboard?tab=${isWebinar ? "webinars" : "meetings"}`;
 
   const linkRows = [
     {
@@ -300,118 +307,80 @@ export default function MeetDetailPage() {
     { label: "Started", value: meet.startedAt, done: Boolean(meet.startedAt) },
     { label: "Ended", value: meet.endedAt, done: Boolean(meet.endedAt) },
   ];
+  const durationText = meet.startedAt ? formatDuration(meet.startedAt, meet.endedAt) : null;
 
   return (
     <div className="min-h-screen bg-md-surface">
-      {/* Header — back + logo flush left, actions flush right */}
-      <header className="sticky top-0 z-30 border-b border-md-outline-variant bg-md-surface/90 backdrop-blur">
-        <div className="w-full px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              onClick={() => router.push("/dashboard")}
-              className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-              aria-label="Back to dashboard"
-            >
-              <ArrowLeft className="w-5 h-5 text-md-on-surface-variant" />
-            </button>
-            <Link href="/dashboard" className="flex items-center gap-2 sm:gap-3">
-              <span className="text-lg sm:text-xl font-bold text-md-primary hidden sm:inline">
-                SheryMeet
-              </span>
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {meet.status === "active" && (
-              <button
-                onClick={handleEndMeet}
-                disabled={isEnding}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium bg-md-error-container text-md-on-error-container rounded-full hover:opacity-80 transition-opacity disabled:opacity-50"
-              >
-                {isEnding ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Square className="w-4 h-4" />
-                )}
-                <span className="hidden sm:inline">End {typeLabel}</span>
-              </button>
-            )}
-            {meet.status !== "ended" && (
-              <a
-                href={meet.startUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-sm font-medium bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-full transition-colors"
-              >
-                <Play className="w-4 h-4" />
-                {meet.status === "active" ? "Rejoin" : "Start"}
-              </a>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
-        {/* Summary banner */}
-        <section className="bg-md-surface-container border border-md-outline-variant rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
-          <div
-            className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 ${
-              isWebinar ? "bg-md-tertiary" : "bg-md-primary"
-            }`}
+      <DashboardHeader
+        session={session}
+        leading={
+          <button
+            onClick={() => router.push(backHref)}
+            className={buttonStyles.icon}
+            aria-label={`Back to ${isWebinar ? "webinars" : "meetings"}`}
           >
-            <TypeIcon
-              className={`w-6 h-6 sm:w-7 sm:h-7 ${isWebinar ? "text-md-on-tertiary" : "text-md-on-primary"}`}
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap mb-1">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${status.color}`}
-              >
-                <StatusIcon className="w-3 h-3" />
-                {status.label}
-              </span>
-              <span className="text-xs text-md-on-surface-variant">
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        }
+      />
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-5">
+        {/* Title row: what this is, its state, and the main actions */}
+        <section className="flex flex-col md:flex-row md:items-end md:justify-between gap-5 pb-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap mb-2">
+              <StatusBadge status={meet.status} />
+              <span className="inline-flex items-center gap-1.5 text-sm text-md-on-surface-variant">
+                <TypeIcon className="w-4 h-4" />
                 {typeLabel}
                 {isWebinar &&
                   ` · ${
                     isRegistered
-                      ? `Registration by ${registrationMethodLabel[registrationMethod]}`
-                      : "Anonymous join"
+                      ? `Approval required, ${registrationMethodLabel[registrationMethod]}`
+                      : "Open to anyone with the link"
                   }`}
               </span>
             </div>
             <button
               onClick={() => copyToClipboard(meet.meetCode, "meetCode")}
-              className="group inline-flex items-center gap-2 max-w-full"
-              title="Copy meet code"
+              className="group inline-flex items-center gap-3 max-w-full rounded-lg"
+              title="Copy code"
             >
-              <code className="font-mono text-xl sm:text-2xl font-semibold text-md-on-surface truncate">
+              <span className="font-mono text-xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-md-on-surface break-all text-left">
                 {meet.meetCode}
-              </code>
+              </span>
               {copiedField === "meetCode" ? (
-                <CheckCircle className="w-4 h-4 text-md-primary shrink-0" />
+                <CheckCircle className="w-5 h-5 text-md-primary shrink-0" />
               ) : (
-                <Copy className="w-4 h-4 text-md-on-surface-variant opacity-60 group-hover:opacity-100 shrink-0" />
+                <Copy className="w-5 h-5 text-md-on-surface-variant opacity-50 group-hover:opacity-100 shrink-0" />
               )}
+              <span className="sr-only">Copy code</span>
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:flex sm:gap-6 text-left sm:text-right">
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-md-on-surface-variant">
-                Created
-              </p>
-              <p className="text-sm text-md-on-surface">{formatDateTime(meet.createdAt)}</p>
+
+          {meet.status !== "ended" && (
+            <div className="flex items-center gap-2 shrink-0">
+              {meet.status === "active" && (
+                <button
+                  onClick={() => setConfirmEnd(true)}
+                  disabled={isEnding}
+                  className={buttonStyles.dangerSoft}
+                >
+                  <Square className="w-4 h-4" />
+                  End {typeLabel.toLowerCase()}
+                </button>
+              )}
+              <a
+                href={meet.startUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`${buttonStyles.primary} px-5 py-2.5`}
+              >
+                <Play className="w-4 h-4" />
+                {meet.status === "active" ? "Rejoin as host" : `Start ${typeLabel.toLowerCase()}`}
+              </a>
             </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-wider text-md-on-surface-variant">
-                Duration
-              </p>
-              <p className="text-sm text-md-on-surface">
-                {formatDuration(meet.startedAt, meet.endedAt)}
-              </p>
-            </div>
-          </div>
+          )}
         </section>
 
         <div className="grid gap-5 lg:grid-cols-3">
@@ -571,54 +540,81 @@ export default function MeetDetailPage() {
                       }`}
                     />
                     <p className="text-xs text-md-on-surface-variant">{step.label}</p>
-                    <p className="text-sm text-md-on-surface">{formatDateTime(step.value)}</p>
+                    <p
+                      className={`text-sm ${step.done ? "text-md-on-surface" : "text-md-on-surface-variant"}`}
+                    >
+                      {step.done ? formatDateTime(step.value) : "Not yet"}
+                    </p>
                   </li>
                 ))}
               </ol>
-            </Card>
-
-            <Card icon={Settings2} title="Settings">
-              <dl className="space-y-2.5 text-sm">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-md-on-surface-variant">Type</dt>
-                  <dd className="text-md-on-surface">{typeLabel}</dd>
-                </div>
-                {isWebinar && (
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-md-on-surface-variant">Join</dt>
-                    <dd className="text-md-on-surface">
-                      {isRegistered ? "Registration required" : "Anyone with the link"}
-                    </dd>
-                  </div>
-                )}
-                {isRegistered && (
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-md-on-surface-variant">Registration</dt>
-                    <dd className="text-md-on-surface text-right">
-                      {registrationMethodLabel[registrationMethod]}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex justify-between gap-3">
-                  <dt className="text-md-on-surface-variant shrink-0">Room ID</dt>
-                  <dd className="text-md-on-surface font-mono text-xs truncate" title={meet.roomId}>
-                    {meet.roomId}
-                  </dd>
-                </div>
-              </dl>
-              {isRegistered && meet.status !== "ended" && (
-                <Link
-                  href={`/dashboard/webinar/${meet.roomId}/registrations`}
-                  className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium bg-md-tertiary/20 text-md-tertiary rounded-full hover:bg-md-tertiary/30 transition-colors"
-                >
-                  <Users className="w-4 h-4" />
-                  Manage registrations
-                </Link>
+              {durationText && (
+                <p className="mt-4 pt-4 border-t border-md-outline-variant text-sm text-md-on-surface-variant">
+                  {meet.status === "active" ? "Running for" : "Ran for"}{" "}
+                  <span className="text-md-on-surface font-medium">{durationText}</span>
+                </p>
               )}
             </Card>
+
+            {(isWebinar || meet.roomId !== meet.meetCode) && (
+              <Card icon={Settings2} title="Details">
+                <dl className="space-y-2.5 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-md-on-surface-variant">Type</dt>
+                    <dd className="text-md-on-surface">{typeLabel}</dd>
+                  </div>
+                  {isWebinar && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-md-on-surface-variant">Join</dt>
+                      <dd className="text-md-on-surface">
+                        {isRegistered ? "Registration required" : "Anyone with the link"}
+                      </dd>
+                    </div>
+                  )}
+                  {isRegistered && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-md-on-surface-variant">Registration</dt>
+                      <dd className="text-md-on-surface text-right">
+                        {registrationMethodLabel[registrationMethod]}
+                      </dd>
+                    </div>
+                  )}
+                  {meet.roomId !== meet.meetCode && (
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-md-on-surface-variant shrink-0">Room ID</dt>
+                      <dd
+                        className="text-md-on-surface font-mono text-xs truncate"
+                        title={meet.roomId}
+                      >
+                        {meet.roomId}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                {isRegistered && meet.status !== "ended" && (
+                  <Link
+                    href={`/dashboard/webinar/${meet.roomId}/registrations`}
+                    className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium bg-md-tertiary/20 text-md-tertiary rounded-full hover:bg-md-tertiary/30 transition-colors"
+                  >
+                    <Users className="w-4 h-4" />
+                    Manage registrations
+                  </Link>
+                )}
+              </Card>
+            )}
           </div>
         </div>
       </main>
+
+      <ConfirmDialog
+        open={confirmEnd}
+        title={`End this ${typeLabel.toLowerCase()}?`}
+        description="Everyone in the room will be disconnected right away. This can't be undone."
+        confirmLabel={`End ${typeLabel.toLowerCase()}`}
+        isPending={isEnding}
+        onConfirm={handleEndMeet}
+        onCancel={() => setConfirmEnd(false)}
+      />
     </div>
   );
 }

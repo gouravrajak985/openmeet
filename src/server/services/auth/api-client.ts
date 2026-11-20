@@ -55,18 +55,25 @@ export class ApiClientService {
   }
   /**
    * Performs client secret rotation.
-   * Moves the currentSecret to previousSecret and generates a new currentSecret.
+   *
+   * By default moves the currentSecret to previousSecret (grace period: both
+   * verify until the next rotation) — intended for zero-downtime rotation of
+   * a trusted deployment's own key. Pass clearPreviousSecret=true for a hard
+   * cutover with no grace period, which is what a self-service,
+   * security-motivated rotation (e.g. "I think this secret leaked") needs:
+   * otherwise the old, possibly-compromised secret keeps verifying.
    */
   static async rotateSecret(
     apiKey: string,
+    clearPreviousSecret: boolean = false,
   ): Promise<{ client: IApiClient; newPlaintextSecret: string } | null> {
     const client = await ApiClientDao.getApiClient({ apiKey });
     if (!client || client.revoked) return null;
     const newPlaintextSecret = `sm_sec_${crypto.randomBytes(32).toString("base64url")}`;
     const newEncryptedSecret = await apiKeyEncryption.encrypt(newPlaintextSecret);
     const updateData: Partial<IApiClient> = {
-      previousSecret: client.currentSecret,
-      previousSecretVersion: client.currentSecretVersion,
+      previousSecret: clearPreviousSecret ? null : client.currentSecret,
+      previousSecretVersion: clearPreviousSecret ? null : client.currentSecretVersion,
       currentSecret: newEncryptedSecret,
       currentSecretVersion: client.currentSecretVersion + 1,
     };

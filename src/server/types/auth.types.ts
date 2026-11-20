@@ -25,9 +25,9 @@ export interface IApiClient extends Document {
   createdByName?: string; // Unused in single-tenant mode; kept for schema/API compatibility
   createdByAvatarUrl?: string; // Unused in single-tenant mode; kept for schema/API compatibility
   currentSecret: string; // Encrypted with AWS KMS or fallback AES-256
-  previousSecret?: string; // Encrypted with AWS KMS or fallback AES-256
+  previousSecret?: string | null; // Encrypted with AWS KMS or fallback AES-256
   currentSecretVersion: number;
-  previousSecretVersion?: number;
+  previousSecretVersion?: number | null;
   allowedDomains: string[];
   allowRecording: boolean;
   allowTranscription: boolean;

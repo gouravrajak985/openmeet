@@ -8,7 +8,6 @@ import {
   UserCheck,
   UserX,
   Clock,
-  Users,
   CheckCircle,
   XCircle,
   RefreshCw,
@@ -18,6 +17,15 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import AllowlistManager from "@/components/dashboard/AllowlistManager";
+import DashboardHeader from "@/components/dashboard/DashboardHeader";
+import { useDashboardSession } from "@/components/dashboard/DashboardSessionContext";
+import {
+  EmptyState,
+  ListSkeleton,
+  PageHeader,
+  buttonStyles,
+  copyText,
+} from "@/components/dashboard/ui";
 
 interface Registration {
   id: string;
@@ -51,6 +59,7 @@ export default function RegistrationsPage() {
   const params = useParams();
   const router = useRouter();
   const webinarId = params.webinarId as string;
+  const session = useDashboardSession();
 
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [stats, setStats] = useState<Stats>({ total: 0, pending: 0, approved: 0, rejected: 0 });
@@ -153,21 +162,21 @@ export default function RegistrationsPage() {
     switch (status) {
       case "pending":
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-yellow-500/20 text-yellow-400">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-md-primary/15 text-md-primary">
             <Clock className="w-3 h-3" />
             Pending
           </span>
         );
       case "approved":
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-green-500/20 text-green-400">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-md-tertiary/15 text-md-tertiary">
             <CheckCircle className="w-3 h-3" />
             Approved
           </span>
         );
       case "rejected":
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-red-500/20 text-red-400">
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-md-error/15 text-md-error">
             <XCircle className="w-3 h-3" />
             Rejected
           </span>
@@ -175,123 +184,140 @@ export default function RegistrationsPage() {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-md-surface flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-md-primary" />
-      </div>
-    );
-  }
+  const backButton = (
+    <button
+      onClick={() => router.push(`/dashboard/meets/${webinarId}`)}
+      className={buttonStyles.icon}
+      aria-label="Back to webinar"
+    >
+      <ArrowLeft className="w-5 h-5" />
+    </button>
+  );
 
-  if (error) {
+  if (isLoading || error) {
     return (
-      <div className="min-h-screen bg-md-surface flex flex-col items-center justify-center p-6">
-        <p className="text-md-error mb-4">{error}</p>
-        <button
-          onClick={() => router.push("/dashboard")}
-          className="text-md-primary hover:underline"
-        >
-          Back to Dashboard
-        </button>
+      <div className="min-h-screen bg-md-surface">
+        <DashboardHeader session={session} leading={backButton} />
+        <main className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10">
+          {isLoading ? (
+            <ListSkeleton />
+          ) : (
+            <EmptyState
+              icon={XCircle}
+              title="We couldn't load registrations"
+              description={error ?? ""}
+              action={
+                <button
+                  onClick={() => router.push("/dashboard?tab=webinars")}
+                  className={buttonStyles.secondary}
+                >
+                  Back to webinars
+                </button>
+              }
+            />
+          )}
+        </main>
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-md-surface">
-      {/* Header */}
-      <header className="border-b border-md-outline-variant">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center gap-4">
-          <button
-            onClick={() => router.push("/dashboard")}
-            className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5 text-md-on-surface-variant" />
-          </button>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-md-tertiary">
-              <Users className="w-5 h-5 text-md-on-tertiary" />
-            </div>
-            <div>
-              <span className="text-xl font-bold text-md-on-surface">Webinar Registrations</span>
-              <p className="text-sm text-md-on-surface-variant">
-                Manage participant access
-                {webinarInfo?.registrationMethod && (
-                  <span className="ml-2 px-2 py-0.5 bg-md-surface-container-high rounded text-xs">
-                    {webinarInfo.registrationMethod === "google" && "Google only"}
-                    {webinarInfo.registrationMethod === "phone" && "Phone only"}
-                    {webinarInfo.registrationMethod === "either" && "Google or Phone"}
-                  </span>
-                )}
-              </p>
-            </div>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              onClick={() => setShowAllowlist(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-md-surface-container hover:bg-md-surface-container-high border border-md-outline-variant rounded-lg text-sm font-medium text-md-on-surface transition-colors"
-              title="View and edit the pre-approved list"
-            >
-              <ListChecks className="w-4 h-4" />
-              <span className="hidden sm:inline">Pre-approved list</span>
-            </button>
-            <button
-              onClick={fetchRegistrations}
-              className="p-2 hover:bg-md-surface-container-high rounded-lg transition-colors"
-              title="Refresh"
-            >
-              <RefreshCw className="w-5 h-5 text-md-on-surface-variant" />
-            </button>
-          </div>
-        </div>
-      </header>
+      <DashboardHeader session={session} leading={backButton} />
 
-      {/* Stats Cards */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-xl p-4">
-            <div className="text-2xl font-bold text-md-on-surface">{stats.total}</div>
-            <div className="text-sm text-md-on-surface-variant">Total</div>
-          </div>
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-xl p-4">
-            <div className="text-2xl font-bold text-yellow-400">{stats.pending}</div>
-            <div className="text-sm text-md-on-surface-variant">Pending</div>
-          </div>
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-xl p-4">
-            <div className="text-2xl font-bold text-green-400">{stats.approved}</div>
-            <div className="text-sm text-md-on-surface-variant">Approved</div>
-          </div>
-          <div className="bg-md-surface-container border border-md-outline-variant rounded-xl p-4">
-            <div className="text-2xl font-bold text-red-400">{stats.rejected}</div>
-            <div className="text-sm text-md-on-surface-variant">Rejected</div>
-          </div>
-        </div>
+      <div className="max-w-5xl mx-auto px-4 sm:px-8 py-6 sm:py-10">
+        <PageHeader
+          title="Registrations"
+          description={`Approve or reject people who registered for this webinar${
+            webinarInfo?.registrationMethod
+              ? ` with ${
+                  webinarInfo.registrationMethod === "google"
+                    ? "Google"
+                    : webinarInfo.registrationMethod === "phone"
+                      ? "a phone OTP"
+                      : "Google or a phone OTP"
+                }`
+              : ""
+          }. People on your pre-approved list skip this step.`}
+          actions={
+            <>
+              <button
+                onClick={fetchRegistrations}
+                className={buttonStyles.icon}
+                aria-label="Refresh registrations"
+                title="Refresh"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+              <button onClick={() => setShowAllowlist(true)} className={buttonStyles.secondary}>
+                <ListChecks className="w-4 h-4" />
+                Pre-approved list
+              </button>
+            </>
+          }
+        />
 
-        {/* Filter Tabs */}
-        <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
-          {(["all", "pending", "approved", "rejected"] as FilterStatus[]).map((status) => (
-            <button
-              key={status}
-              onClick={() => setFilter(status)}
-              className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-                filter === status
-                  ? "bg-md-primary text-md-on-primary"
-                  : "bg-md-surface-container border border-md-outline-variant text-md-on-surface hover:bg-md-surface-container-high"
-              }`}
-            >
-              {status.charAt(0).toUpperCase() + status.slice(1)}
-              {status === "all" && ` (${stats.total})`}
-              {status === "pending" && ` (${stats.pending})`}
-              {status === "approved" && ` (${stats.approved})`}
-              {status === "rejected" && ` (${stats.rejected})`}
-            </button>
-          ))}
+        {/* Filter chips double as the summary counts */}
+        <div
+          role="group"
+          aria-label="Filter registrations"
+          className="flex gap-1.5 mb-5 overflow-x-auto no-scrollbar"
+        >
+          {(["pending", "approved", "rejected", "all"] as FilterStatus[]).map((status) => {
+            const selected = filter === status;
+            const count = status === "all" ? stats.total : stats[status];
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setFilter(status)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-medium border transition-colors ${
+                  selected
+                    ? "bg-md-on-surface text-md-surface border-md-on-surface"
+                    : "border-md-outline-variant text-md-on-surface-variant hover:text-md-on-surface hover:bg-md-surface-container-high"
+                }`}
+              >
+                {status.charAt(0).toUpperCase() + status.slice(1)}
+                <span
+                  className={`text-xs tabular-nums ${
+                    status === "pending" && count > 0 && !selected
+                      ? "px-1.5 rounded-full bg-md-primary text-md-on-primary"
+                      : selected
+                        ? "opacity-70"
+                        : ""
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Registrations List */}
         <div className="bg-md-surface-container border border-md-outline-variant rounded-2xl overflow-hidden">
           {registrations.length === 0 ? (
-            <div className="p-8 text-center text-md-on-surface-variant">No registrations found</div>
+            <div className="p-10 flex flex-col items-center gap-4 text-center text-sm text-md-on-surface-variant">
+              {filter === "pending"
+                ? "Nothing waiting for review. New registrations will show up here."
+                : filter === "all"
+                  ? "No one has registered yet. Share the join link to start collecting registrations."
+                  : `No ${filter} registrations.`}
+              {stats.total === 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyText(`${window.location.origin}/meet/${webinarId}`);
+                    if (ok) toast.success("Join link copied");
+                    else toast.error("Couldn't copy the link");
+                  }}
+                  className={buttonStyles.secondary}
+                >
+                  Copy join link
+                </button>
+              )}
+            </div>
           ) : (
             <div className="divide-y divide-md-outline-variant">
               {registrations.map((reg) => (
@@ -327,7 +353,7 @@ export default function RegistrationsPage() {
                         <button
                           onClick={() => handleApprove(reg.id)}
                           disabled={processingIds.has(reg.id)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          className={buttonStyles.primary}
                         >
                           {processingIds.has(reg.id) ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -339,7 +365,7 @@ export default function RegistrationsPage() {
                         <button
                           onClick={() => handleReject(reg.id)}
                           disabled={processingIds.has(reg.id)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          className={buttonStyles.dangerSoft}
                         >
                           {processingIds.has(reg.id) ? (
                             <Loader2 className="w-4 h-4 animate-spin" />

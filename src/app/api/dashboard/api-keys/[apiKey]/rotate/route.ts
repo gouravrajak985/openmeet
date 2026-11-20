@@ -41,7 +41,9 @@ async function rotateApiKeyHandler(request: UserAuthenticatedRequest): Promise<R
       throw new ApiError("Cannot rotate a revoked key", 409);
     }
 
-    const result = await ApiClientService.rotateSecret(apiKey);
+    // Hard cutover: a self-service, security-motivated rotation must not
+    // leave the old secret valid via the grace-period fallback.
+    const result = await ApiClientService.rotateSecret(apiKey, true);
     if (!result) {
       throw new ApiError("Failed to rotate API key secret", 500);
     }

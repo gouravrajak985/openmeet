@@ -6,11 +6,27 @@ export type DashboardTab = "meetings" | "webinars" | "api-keys" | "recordings";
 
 export const DASHBOARD_TAB_STORAGE_KEY = "sherymeet:dashboard:lastTab";
 
-const NAV_ITEMS: { key: DashboardTab; label: string; icon: typeof Video }[] = [
-  { key: "meetings", label: "Meetings", icon: Video },
-  { key: "webinars", label: "Webinars", icon: Radio },
-  { key: "api-keys", label: "API Keys", icon: KeyRound },
-  { key: "recordings", label: "Recordings", icon: Film },
+export const DASHBOARD_TABS: DashboardTab[] = ["meetings", "webinars", "recordings", "api-keys"];
+
+export function isDashboardTab(value: string | null | undefined): value is DashboardTab {
+  return DASHBOARD_TABS.includes(value as DashboardTab);
+}
+
+type NavItem = { key: DashboardTab; label: string; icon: typeof Video };
+
+const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+  {
+    label: "Sessions",
+    items: [
+      { key: "meetings", label: "Meetings", icon: Video },
+      { key: "webinars", label: "Webinars", icon: Radio },
+      { key: "recordings", label: "Recordings", icon: Film },
+    ],
+  },
+  {
+    label: "Developers",
+    items: [{ key: "api-keys", label: "API keys", icon: KeyRound }],
+  },
 ];
 
 interface SidebarProps {
@@ -18,32 +34,84 @@ interface SidebarProps {
   onChange: (tab: DashboardTab) => void;
 }
 
-export default function Sidebar({ active, onChange }: SidebarProps) {
+function NavButton({
+  item,
+  isActive,
+  onChange,
+  compact,
+}: {
+  item: NavItem;
+  isActive: boolean;
+  onChange: (tab: DashboardTab) => void;
+  compact?: boolean;
+}) {
+  const Icon = item.icon;
   return (
-    <nav className="w-full sm:w-56 shrink-0 border-b sm:border-b-0 sm:border-r border-md-outline-variant bg-md-surface-container-low">
-      <ul className="flex sm:flex-col gap-1 p-2 sm:p-3 overflow-x-auto sm:overflow-visible">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = active === item.key;
-          return (
+    <button
+      type="button"
+      onClick={() => onChange(item.key)}
+      aria-current={isActive ? "page" : undefined}
+      className={`relative flex items-center gap-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+        compact ? "px-3.5 py-2 rounded-full" : "w-full px-3 py-2.5 rounded-xl"
+      } ${
+        isActive
+          ? "bg-md-primary/15 text-md-primary"
+          : "text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface"
+      }`}
+    >
+      {!compact && isActive && (
+        <span
+          className="absolute -left-3 top-2 bottom-2 w-1 rounded-r-full bg-md-primary"
+          aria-hidden
+        />
+      )}
+      <Icon className="w-4 h-4 shrink-0" />
+      {item.label}
+    </button>
+  );
+}
+
+export default function Sidebar({ active, onChange }: SidebarProps) {
+  const allItems = NAV_GROUPS.flatMap((g) => g.items);
+
+  return (
+    <>
+      {/* Mobile: one scrollable row of tabs that stays under the header */}
+      <nav
+        aria-label="Dashboard sections"
+        className="sm:hidden sticky top-14 z-30 border-b border-md-outline-variant bg-md-surface/95 backdrop-blur"
+      >
+        <ul className="flex gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar">
+          {allItems.map((item) => (
             <li key={item.key} className="shrink-0">
-              <button
-                type="button"
-                onClick={() => onChange(item.key)}
-                aria-current={isActive ? "page" : undefined}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                  isActive
-                    ? "bg-md-primary/15 text-md-primary"
-                    : "text-md-on-surface-variant hover:bg-md-surface-container-high hover:text-md-on-surface"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {item.label}
-              </button>
+              <NavButton item={item} isActive={active === item.key} onChange={onChange} compact />
             </li>
-          );
-        })}
-      </ul>
-    </nav>
+          ))}
+        </ul>
+      </nav>
+
+      {/* Desktop: fixed-height rail that stays put while the content scrolls */}
+      <nav
+        aria-label="Dashboard sections"
+        className="hidden sm:flex flex-col w-60 shrink-0 sticky top-16 h-[calc(100vh-4rem)] border-r border-md-outline-variant bg-md-surface-container-low"
+      >
+        <div className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              <p className="px-3 mb-1.5 text-xs font-medium text-md-on-surface-variant/80">
+                {group.label}
+              </p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => (
+                  <li key={item.key}>
+                    <NavButton item={item} isActive={active === item.key} onChange={onChange} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </nav>
+    </>
   );
 }

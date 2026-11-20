@@ -51,8 +51,15 @@ async function listApiKeysHandler(request: UserAuthenticatedRequest): Promise<Re
  * Settings are fixed at creation time — keys cannot be edited afterwards,
  * only revoked or rotated.
  *
- * Body: { name, allowedDomains?, allowRecording?, allowTranscription?,
- *         rateLimit?, burstLimit?, dailyLimit? }
+ * allowRecording/allowTranscription are deliberately NOT settable here:
+ * they gate the unmetered /api/v1 session-creation paths (no coin/wallet
+ * check, only rate limits), so a self-service grant would let any signed-in
+ * user bypass the dashboard's coin-based billing for recording/transcription
+ * infrastructure cost. Keys created through the dashboard always get both
+ * set to false; granting them to a client is an operator-only action (e.g.
+ * scripts/create-client.ts, or a direct update until an admin flow exists).
+ *
+ * Body: { name, allowedDomains?, rateLimit?, burstLimit?, dailyLimit? }
  */
 async function createApiKeyHandler(request: UserAuthenticatedRequest): Promise<Response> {
   try {
@@ -76,9 +83,6 @@ async function createApiKeyHandler(request: UserAuthenticatedRequest): Promise<R
       throw new ApiError("Too many allowed domains (max 20)", 400);
     }
 
-    const allowRecording = body.allowRecording === true;
-    const allowTranscription = body.allowTranscription === true;
-
     const toPositiveInt = (value: unknown): number | undefined => {
       if (value === undefined || value === null || value === "") return undefined;
       const num = Number(value);
@@ -100,8 +104,9 @@ async function createApiKeyHandler(request: UserAuthenticatedRequest): Promise<R
         name: user.name,
         avatarUrl: user.image,
       },
-      allowRecording,
-      allowTranscription,
+      // Never from client input — see the doc comment above.
+      allowRecording: false,
+      allowTranscription: false,
       rateLimit,
       burstLimit,
       dailyLimit,

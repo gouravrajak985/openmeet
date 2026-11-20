@@ -69,9 +69,13 @@ export class ConferenceRoomDao {
   static async getConferenceRoom(
     filter: QueryFilter<IConferenceRoom>,
     select?: QuerySelect,
+    options?: { withTimestamps?: boolean },
   ): Promise<IConferenceRoom | null> {
     await dbConnect();
-    let query = ConferenceRoom.findOne(filter).select("-createdAt -updatedAt");
+    let query = ConferenceRoom.findOne(filter);
+    if (!options?.withTimestamps) {
+      query = query.select("-createdAt -updatedAt");
+    }
     if (select) {
       query = query.select(select);
     }

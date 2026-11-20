@@ -35,10 +35,14 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
     }
 
     // Find by roomId or roomCode (both meet and webinar types)
-    const session = await ConferenceRoomDao.getConferenceRoom({
-      $or: [{ roomId: meetId }, { roomCode: meetId }],
-      createdBy: user._id.toString(),
-    } as Parameters<typeof ConferenceRoomDao.getConferenceRoom>[0]);
+    const session = await ConferenceRoomDao.getConferenceRoom(
+      {
+        $or: [{ roomId: meetId }, { roomCode: meetId }],
+        createdBy: user._id.toString(),
+      } as Parameters<typeof ConferenceRoomDao.getConferenceRoom>[0],
+      undefined,
+      { withTimestamps: true },
+    );
 
     if (!session) {
       throw new ApiError("Session not found", 404);

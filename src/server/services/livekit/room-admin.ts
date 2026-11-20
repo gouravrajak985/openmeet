@@ -30,14 +30,15 @@ export async function requireRoomAdmin(
 }
 
 /**
- * Whether a signed-in user may manage a webinar: its creator, or a member of
- * the room currently holding the host or co-host role. Registered-webinar
- * room members are created from the signed-in user's email.
+ * Whether a signed-in user may manage a webinar: an admin, its creator, or a
+ * member of the room currently holding the host or co-host role.
+ * Registered-webinar room members are created from the signed-in user's email.
  */
 export async function isWebinarAdminUser(
   webinar: { roomId: string; createdBy?: string },
-  user: { _id: { toString(): string }; email?: string },
+  user: { _id: { toString(): string }; email?: string; role?: string },
 ): Promise<boolean> {
+  if (user.role === "admin") return true;
   if (webinar.createdBy === user._id.toString()) return true;
   const email = user.email?.trim().toLowerCase();
   if (!email) return false;

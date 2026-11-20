@@ -98,6 +98,15 @@ export class ConferenceRoomDao {
   }
 
   /**
+   * Counts conference rooms matching the given filter (e.g. live/total
+   * counts per type for the admin overview).
+   */
+  static async countConferenceRooms(filter: QueryFilter<IConferenceRoom>): Promise<number> {
+    await dbConnect();
+    return await ConferenceRoom.countDocuments(filter);
+  }
+
+  /**
    * Updates the room status to 'ended', records the endedAt timestamp,
    * and resets the isRecording flag.
    */

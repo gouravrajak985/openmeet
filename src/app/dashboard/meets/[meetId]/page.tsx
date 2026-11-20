@@ -59,6 +59,8 @@ interface MeetDetails {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
+  /** Set only when an admin is viewing a session they didn't create. */
+  creator: { name: string; email: string } | null;
 }
 
 /** How attendees register for a registered webinar (no value: Google, older webinars). */
@@ -340,6 +342,11 @@ export default function MeetDetailPage() {
                       : "Open to anyone with the link"
                   }`}
               </span>
+              {meet.creator && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-md-surface-container-high text-md-on-surface-variant">
+                  Created by {meet.creator.name}
+                </span>
+              )}
             </div>
             <button
               onClick={() => copyToClipboard(meet.meetCode, "meetCode")}

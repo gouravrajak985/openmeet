@@ -6,6 +6,7 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { getOwnedRecordingByEgressId } from "@/server/services/recording/recording.services";
 import { getPresignedRecordingUrl, RecordingUrlMode } from "@/server/utils/s3";
 import { RecordingStatus } from "@/server/types/conferenceroom.types";
@@ -37,7 +38,11 @@ async function getSignedUrlHandler(request: UserAuthenticatedRequest): Promise<R
     const modeParam = request.nextUrl.searchParams.get("mode");
     const mode: RecordingUrlMode = modeParam === "download" ? "download" : "view";
 
-    const recording = await getOwnedRecordingByEgressId(user._id.toString(), egressId);
+    const recording = await getOwnedRecordingByEgressId(
+      user._id.toString(),
+      egressId,
+      user.role === "admin",
+    );
     if (!recording) {
       throw new ApiError("Recording not found", 404);
     }
@@ -64,6 +69,6 @@ async function getSignedUrlHandler(request: UserAuthenticatedRequest): Promise<R
 }
 
 export const GET = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   getSignedUrlHandler,
 );

@@ -10,7 +10,7 @@ import {
 } from "@/server/types/conferenceroom.types";
 import { logger } from "@/server/utils/logger";
 import { dbConnect } from "../../utils/db-connect";
-import User, { IUserDocument } from "@/server/models/user-model";
+import User from "@/server/models/user-model";
 
 export interface CreateSessionOptions {
   userId: string;
@@ -35,7 +35,7 @@ export interface CreateMeetResult {
   roomId: string;
 }
 
-const COINS_PER_MEET = 1;
+export const COINS_PER_MEET = 1;
 
 function isDuplicateKeyError(err: unknown): boolean {
   return (
@@ -47,37 +47,46 @@ function isDuplicateKeyError(err: unknown): boolean {
 }
 
 /**
+ * Checks the user has enough coins and deducts COINS_PER_MEET. Shared by
+ * every session-creation path (dashboard and API-key-created webinars) so
+ * they're billed identically.
+ */
+export async function chargeOneCoin(userId: string): Promise<void> {
+  const user = await User.findById(userId);
+  if (!user) {
+    throw new ApiError("User not found", 404);
+  }
+  if (user.wallet.coins < COINS_PER_MEET) {
+    throw new ApiError(
+      `Insufficient coins. You need ${COINS_PER_MEET} coin(s) to create a session. Current balance: ${user.wallet.coins}`,
+      402,
+    );
+  }
+  const updatedUser = await User.findByIdAndUpdate(
+    userId,
+    { $inc: { "wallet.coins": -COINS_PER_MEET } },
+    { new: true },
+  );
+  if (!updatedUser) {
+    throw new ApiError("Failed to update user wallet", 500);
+  }
+}
+
+/** Refunds a coin charged by chargeOneCoin, e.g. when room creation fails. */
+export async function refundOneCoin(userId: string): Promise<void> {
+  await User.findByIdAndUpdate(userId, { $inc: { "wallet.coins": COINS_PER_MEET } });
+}
+
+/**
  * Creates a meet for a dashboard user.
  * Deducts coins from user wallet.
  */
 export async function createMeet({ userId }: CreateMeetOptions): Promise<CreateMeetResult> {
   await dbConnect();
 
-  // 1. Get user and check coins
-  const user = await User.findById(userId);
-  if (!user) {
-    throw new ApiError("User not found", 404);
-  }
+  await chargeOneCoin(userId);
 
-  if (user.wallet.coins < COINS_PER_MEET) {
-    throw new ApiError(
-      `Insufficient coins. You need ${COINS_PER_MEET} coin(s) to create a meet. Current balance: ${user.wallet.coins}`,
-      402,
-    );
-  }
-
-  // 2. Deduct coins
-  const updatedUser = await User.findByIdAndUpdate(
-    userId,
-    { $inc: { "wallet.coins": -COINS_PER_MEET } },
-    { new: true },
-  );
-
-  if (!updatedUser) {
-    throw new ApiError("Failed to update user wallet", 500);
-  }
-
-  // 3. Create the meet - roomId and roomCode are the same (ULID)
+  // Create the meet - roomId and roomCode are the same (ULID)
   const MAX_ATTEMPTS = 5;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -147,27 +156,7 @@ export async function createSession({
 }: CreateSessionOptions): Promise<CreateSessionResult> {
   await dbConnect();
 
-  const user = await User.findById(userId);
-  if (!user) {
-    throw new ApiError("User not found", 404);
-  }
-
-  if (user.wallet.coins < COINS_PER_MEET) {
-    throw new ApiError(
-      `Insufficient coins. You need ${COINS_PER_MEET} coin(s) to create a session. Current balance: ${user.wallet.coins}`,
-      402,
-    );
-  }
-
-  const updatedUser = await User.findByIdAndUpdate(
-    userId,
-    { $inc: { "wallet.coins": -COINS_PER_MEET } },
-    { new: true },
-  );
-
-  if (!updatedUser) {
-    throw new ApiError("Failed to update user wallet", 500);
-  }
+  await chargeOneCoin(userId);
 
   const conferenceType =
     type === "webinar" ? ConferenceRoomType.Webinar : ConferenceRoomType.Meeting;
@@ -258,4 +247,89 @@ export async function getUserSessions(
 
   const sessions = await ConferenceRoomDao.getConferenceRooms(filter);
   return sessions;
+}
+
+export interface SessionWithCreator extends IConferenceRoom {
+  creator: { name: string; email: string } | null;
+}
+
+async function attachCreators(sessions: IConferenceRoom[]): Promise<SessionWithCreator[]> {
+  const creatorIds = [
+    ...new Set(sessions.map((s) => s.createdBy).filter((id): id is string => Boolean(id))),
+  ];
+  const creators =
+    creatorIds.length > 0
+      ? await User.find({ _id: { $in: creatorIds } })
+          .select("name email")
+          .lean()
+      : [];
+  const creatorMap = new Map(
+    creators.map((c) => [String(c._id), { name: c.name, email: c.email }]),
+  );
+  return sessions.map((s) => ({
+    ...s,
+    creator: s.createdBy ? (creatorMap.get(s.createdBy) ?? null) : null,
+  }));
+}
+
+/**
+ * Admin-only: every session across every user, newest first, each tagged
+ * with its creator. Unlike getUserSessions there's no ownership filter.
+ */
+export async function getAllSessions(type?: "meet" | "webinar"): Promise<SessionWithCreator[]> {
+  await dbConnect();
+
+  const filter: Record<string, unknown> = {};
+  if (type === "meet") {
+    filter.type = ConferenceRoomType.Meeting;
+  } else if (type === "webinar") {
+    filter.type = ConferenceRoomType.Webinar;
+  }
+
+  const sessions = await ConferenceRoomDao.getConferenceRooms(filter);
+  return attachCreators(sessions);
+}
+
+/**
+ * Finds a session by roomId/roomCode, scoped to the requesting user unless
+ * they're an admin (who may look up any session). Shared by the meet
+ * details, end, and per-session-recordings routes so "full control for
+ * admin" is enforced in exactly one place.
+ */
+export async function getSessionForUser(
+  userId: string,
+  meetId: string,
+  isAdmin: boolean,
+): Promise<IConferenceRoom | null> {
+  await dbConnect();
+  const filter: Record<string, unknown> = { $or: [{ roomId: meetId }, { roomCode: meetId }] };
+  if (!isAdmin) {
+    filter.createdBy = userId;
+  }
+  return await ConferenceRoomDao.getConferenceRoom(filter, undefined, { withTimestamps: true });
+}
+
+export interface SessionOverviewCounts {
+  liveMeetings: number;
+  totalMeetings: number;
+  liveWebinars: number;
+  totalWebinars: number;
+}
+
+/** Admin-only overview: live + total counts, separately for meetings and webinars. */
+export async function getSessionOverviewCounts(): Promise<SessionOverviewCounts> {
+  await dbConnect();
+  const [liveMeetings, totalMeetings, liveWebinars, totalWebinars] = await Promise.all([
+    ConferenceRoomDao.countConferenceRooms({
+      type: ConferenceRoomType.Meeting,
+      status: StatusType.Active,
+    }),
+    ConferenceRoomDao.countConferenceRooms({ type: ConferenceRoomType.Meeting }),
+    ConferenceRoomDao.countConferenceRooms({
+      type: ConferenceRoomType.Webinar,
+      status: StatusType.Active,
+    }),
+    ConferenceRoomDao.countConferenceRooms({ type: ConferenceRoomType.Webinar }),
+  ]);
+  return { liveMeetings, totalMeetings, liveWebinars, totalWebinars };
 }

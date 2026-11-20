@@ -6,6 +6,7 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { ApiClientService } from "@/server/services/auth/api-client";
 
 function getApiKeyFromPath(request: UserAuthenticatedRequest): string | null {
@@ -52,6 +53,6 @@ async function revokeApiKeyHandler(request: UserAuthenticatedRequest): Promise<R
 }
 
 export const DELETE = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   revokeApiKeyHandler,
 );

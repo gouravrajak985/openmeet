@@ -25,6 +25,8 @@ export interface MeetHistoryItem {
   createdAt: string;
   startedAt: string | null;
   endedAt: string | null;
+  /** Present only in the admin's global view — who created this session. */
+  creator?: { name: string; email: string } | null;
 }
 
 const registrationLabel = {
@@ -100,6 +102,11 @@ function SessionRow({
           <span className="sm:hidden">
             <StatusBadge status={item.status} />
           </span>
+          {item.creator && (
+            <span className="shrink-0 px-2 py-0.5 rounded-full text-xs font-medium bg-md-surface-container-high text-md-on-surface-variant truncate max-w-[10rem]">
+              {item.creator.name}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 text-xs text-md-on-surface-variant truncate">
           <span title={formatDateTime(item.startedAt ?? item.createdAt)}>{timing}</span>

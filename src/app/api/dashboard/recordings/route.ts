@@ -6,12 +6,16 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
-import { getUserRecordings } from "@/server/services/recording/recording.services";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
+import {
+  getUserRecordings,
+  getAllRecordings,
+} from "@/server/services/recording/recording.services";
 
 /**
  * GET /api/dashboard/recordings
- * Lists every recording across all of the authenticated user's own sessions
- * (meets and webinars), newest first. Never includes another user's recordings.
+ * Admins get every recording across every user's sessions, tagged with its
+ * creator. Everyone else only ever sees their own.
  */
 async function listRecordingsHandler(request: UserAuthenticatedRequest): Promise<Response> {
   try {
@@ -20,7 +24,10 @@ async function listRecordingsHandler(request: UserAuthenticatedRequest): Promise
       return ApiResponse.failure("Unauthorized", 401);
     }
 
-    const recordings = await getUserRecordings(user._id.toString());
+    const recordings =
+      user.role === "admin"
+        ? await getAllRecordings()
+        : await getUserRecordings(user._id.toString());
     return ApiResponse.success({ recordings });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to fetch recordings");
@@ -28,6 +35,6 @@ async function listRecordingsHandler(request: UserAuthenticatedRequest): Promise
 }
 
 export const GET = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   listRecordingsHandler,
 );

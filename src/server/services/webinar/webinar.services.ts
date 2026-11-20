@@ -13,6 +13,7 @@ import { deleteRoom } from "../livekit/delete-room";
 import { stopEgress } from "../livekit/egress";
 import { RecordingDao } from "../../dao/recording-dao";
 import { dbConnect } from "../../utils/db-connect";
+import { chargeOneCoin, refundOneCoin } from "../meet/meet.services";
 export interface PublicWebinarDetails {
   roomId: string;
   roomCode: string;
@@ -40,12 +41,27 @@ function isDuplicateKeyError(err: unknown): boolean {
   );
 }
 
+/**
+ * Creates a webinar via the API-key (v1) path.
+ *
+ * ownerId is the dashboard user who owns the API key used to call this, if
+ * any (keys provisioned without a dashboard owner — the single-tenant CLI
+ * flow — have none). When present, this session is attributed to that user
+ * (so it shows up in their own Meetings/Webinars tabs and in admin's global
+ * view) and billed the same COINS_PER_MEET coin the dashboard charges,
+ * failing with 402 if they're out of coins. Ownerless keys keep today's
+ * exact behavior: no attribution, no billing.
+ */
 export async function createInstantWebinar(
   passcode: string,
   isRecording: boolean,
   isTranscription: boolean,
+  ownerId?: string,
 ): Promise<Partial<IConferenceRoom>> {
   await dbConnect();
+  if (ownerId) {
+    await chargeOneCoin(ownerId);
+  }
   let hashedPasscode = null;
   const salt = await bcrypt.genSalt(10);
   hashedPasscode = await bcrypt.hash(passcode, salt);
@@ -63,6 +79,7 @@ export async function createInstantWebinar(
         passcode: hashedPasscode,
         isRecording: isRecording,
         isTranscription: isTranscription,
+        createdBy: ownerId,
       });
       if (webinar) {
         return webinar;
@@ -73,9 +90,11 @@ export async function createInstantWebinar(
         logger.warn(`Webinar ID collision on attempt ${attempt}, retrying`);
         continue;
       }
+      if (ownerId) await refundOneCoin(ownerId);
       throw err;
     }
   }
+  if (ownerId) await refundOneCoin(ownerId);
   throw new ApiError("Failed to create webinar after multiple attempts", 500);
 }
 

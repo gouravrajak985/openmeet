@@ -18,6 +18,7 @@ interface RecordingItem {
   endedAt?: string;
   createdAt: string;
   hasFile: boolean;
+  creator?: { name: string; email: string } | null;
 }
 
 type Filter = "all" | "ready" | "processing" | "failed";
@@ -44,7 +45,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "failed", label: "Failed" },
 ];
 
-export default function RecordingsTab() {
+export default function RecordingsTab({ isAdmin = false }: { isAdmin?: boolean }) {
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actingEgressId, setActingEgressId] = useState<string | null>(null);
@@ -105,7 +106,11 @@ export default function RecordingsTab() {
     <div>
       <PageHeader
         title="Recordings"
-        description="Recordings from all your meetings and webinars."
+        description={
+          isAdmin
+            ? "Recordings from every meeting and webinar across all users."
+            : "Recordings from all your meetings and webinars."
+        }
       />
 
       {isLoading ? (
@@ -183,6 +188,11 @@ export default function RecordingsTab() {
                         <span className="text-xs text-md-on-surface-variant">
                           {formatSecondsDuration(rec.duration)}
                         </span>
+                        {rec.creator && (
+                          <span className="shrink-0 px-2 py-0.5 rounded-full text-xs font-medium bg-md-surface-container-high text-md-on-surface-variant truncate max-w-[9rem]">
+                            {rec.creator.name}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 text-xs text-md-on-surface-variant truncate">
                         {state === "ready" ? (

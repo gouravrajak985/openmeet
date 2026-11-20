@@ -6,6 +6,7 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { ApiClientService } from "@/server/services/auth/api-client";
 import { IApiClient } from "@/server/types/auth.types";
 
@@ -122,11 +123,11 @@ async function createApiKeyHandler(request: UserAuthenticatedRequest): Promise<R
 }
 
 export const GET = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   listApiKeysHandler,
 );
 
 export const POST = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   createApiKeyHandler,
 );

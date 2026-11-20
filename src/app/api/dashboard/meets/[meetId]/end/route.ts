@@ -6,9 +6,10 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
-import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { endSession } from "@/server/services/server/server.services";
 import { StatusType } from "@/server/types/conferenceroom.types";
+import { getSessionForUser } from "@/server/services/meet/meet.services";
 
 function getMeetIdFromPath(request: UserAuthenticatedRequest): string | null {
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
@@ -31,11 +32,9 @@ async function endMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
     if (!meetId) {
       throw new ApiError("Meet ID is required", 400);
     }
-    // Find by roomId or roomCode - must be owned by user (either meeting or webinar)
-    const meet = await ConferenceRoomDao.getConferenceRoom({
-      $or: [{ roomId: meetId }, { roomCode: meetId }],
-      createdBy: user._id.toString(),
-    });
+    // Find by roomId or roomCode — admins can end any session, everyone
+    // else only their own.
+    const meet = await getSessionForUser(user._id.toString(), meetId, user.role === "admin");
 
     if (!meet) {
       throw new ApiError("Session not found", 404);
@@ -55,6 +54,6 @@ async function endMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
 }
 
 export const POST = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   endMeetHandler,
 );

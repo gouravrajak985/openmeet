@@ -6,11 +6,13 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
-import { ConferenceRoomDao } from "@/server/dao/conferenceroom-dao";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { config } from "@/server/utils/config";
 import { StatusType } from "@/server/types/conferenceroom.types";
 import { generateToken } from "@/server/services/livekit/generate-token";
 import { IParticipant, ParticipantRole } from "@/types/roles";
+import { getSessionForUser } from "@/server/services/meet/meet.services";
+import User from "@/server/models/user-model";
 
 function getMeetIdFromPath(request: UserAuthenticatedRequest): string | null {
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
@@ -34,18 +36,22 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
       throw new ApiError("Session ID is required", 400);
     }
 
-    // Find by roomId or roomCode (both meet and webinar types)
-    const session = await ConferenceRoomDao.getConferenceRoom(
-      {
-        $or: [{ roomId: meetId }, { roomCode: meetId }],
-        createdBy: user._id.toString(),
-      } as Parameters<typeof ConferenceRoomDao.getConferenceRoom>[0],
-      undefined,
-      { withTimestamps: true },
-    );
+    // Find by roomId or roomCode — admins can open any session, everyone
+    // else only their own.
+    const session = await getSessionForUser(user._id.toString(), meetId, user.role === "admin");
 
     if (!session) {
       throw new ApiError("Session not found", 404);
+    }
+
+    // Only resolve creator info when viewing someone else's session (an
+    // admin acting on another user's meeting/webinar).
+    let creator: { name: string; email: string } | null = null;
+    if (session.createdBy && session.createdBy !== user._id.toString()) {
+      const creatorUser = await User.findById(session.createdBy).select("name email").lean();
+      if (creatorUser) {
+        creator = { name: creatorUser.name, email: creatorUser.email };
+      }
     }
 
     const baseUrl = config.NEXT_PUBLIC_API_URL;
@@ -79,6 +85,7 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
       createdAt: session.createdAt,
       startedAt: session.startedAt,
       endedAt: session.endedAt,
+      creator,
     });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to fetch session details");
@@ -86,6 +93,6 @@ async function getMeetHandler(request: UserAuthenticatedRequest): Promise<Respon
 }
 
 export const GET = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   getMeetHandler,
 );

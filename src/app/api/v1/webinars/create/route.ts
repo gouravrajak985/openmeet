@@ -23,8 +23,13 @@ export async function createWebinarHandler(request: AuthenticatedRequest) {
     const host = request.client as IApiClient;
     const canRecord = !!(isRecording && request.client?.allowRecording);
     const canTranscription = !!(isTranscription && request.client?.allowTranscription);
+    // createdBy is an ObjectId at the schema level despite the string-typed
+    // interface — stringify before use. Keys provisioned without a dashboard
+    // owner (the single-tenant CLI flow) have none, so stay unattributed and
+    // unbilled, same as today.
+    const ownerId = host.createdBy ? host.createdBy.toString() : undefined;
     // Call service to generate room code and save in MongoDB
-    const webinar = await createInstantWebinar(passcode, canRecord, canTranscription);
+    const webinar = await createInstantWebinar(passcode, canRecord, canTranscription, ownerId);
     if (!webinar || !webinar.roomId) {
       throw new ApiError("Failed to create webinar", 500);
     }

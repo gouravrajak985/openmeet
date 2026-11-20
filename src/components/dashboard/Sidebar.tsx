@@ -1,12 +1,24 @@
 "use client";
 
-import { Video, Radio, KeyRound, Film } from "lucide-react";
+import { Video, Radio, KeyRound, Film, LayoutDashboard, Users } from "lucide-react";
+import type { UserRole } from "@/server/models/user-model";
 
-export type DashboardTab = "meetings" | "webinars" | "api-keys" | "recordings";
+export type DashboardTab =
+  "meetings" | "webinars" | "api-keys" | "recordings" | "overview" | "users";
 
 export const DASHBOARD_TAB_STORAGE_KEY = "sherymeet:dashboard:lastTab";
 
-export const DASHBOARD_TABS: DashboardTab[] = ["meetings", "webinars", "recordings", "api-keys"];
+export const DASHBOARD_TABS: DashboardTab[] = [
+  "meetings",
+  "webinars",
+  "recordings",
+  "api-keys",
+  "overview",
+  "users",
+];
+
+/** Tabs only an admin may be on — anyone else falls back to "meetings". */
+export const ADMIN_ONLY_TABS: DashboardTab[] = ["overview", "users"];
 
 export function isDashboardTab(value: string | null | undefined): value is DashboardTab {
   return DASHBOARD_TABS.includes(value as DashboardTab);
@@ -14,24 +26,32 @@ export function isDashboardTab(value: string | null | undefined): value is Dashb
 
 type NavItem = { key: DashboardTab; label: string; icon: typeof Video };
 
-const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
-  {
-    label: "Sessions",
-    items: [
-      { key: "meetings", label: "Meetings", icon: Video },
-      { key: "webinars", label: "Webinars", icon: Radio },
-      { key: "recordings", label: "Recordings", icon: Film },
-    ],
-  },
-  {
-    label: "Developers",
-    items: [{ key: "api-keys", label: "API keys", icon: KeyRound }],
-  },
-];
+const SESSION_GROUP: { label: string; items: NavItem[] } = {
+  label: "Sessions",
+  items: [
+    { key: "meetings", label: "Meetings", icon: Video },
+    { key: "webinars", label: "Webinars", icon: Radio },
+    { key: "recordings", label: "Recordings", icon: Film },
+  ],
+};
+
+const DEVELOPER_GROUP: { label: string; items: NavItem[] } = {
+  label: "Developers",
+  items: [{ key: "api-keys", label: "API keys", icon: KeyRound }],
+};
+
+const ADMIN_GROUP: { label: string; items: NavItem[] } = {
+  label: "Admin",
+  items: [
+    { key: "overview", label: "Overview", icon: LayoutDashboard },
+    { key: "users", label: "Users", icon: Users },
+  ],
+};
 
 interface SidebarProps {
   active: DashboardTab;
   onChange: (tab: DashboardTab) => void;
+  role: UserRole;
 }
 
 function NavButton({
@@ -71,8 +91,12 @@ function NavButton({
   );
 }
 
-export default function Sidebar({ active, onChange }: SidebarProps) {
-  const allItems = NAV_GROUPS.flatMap((g) => g.items);
+export default function Sidebar({ active, onChange, role }: SidebarProps) {
+  const navGroups =
+    role === "admin"
+      ? [SESSION_GROUP, DEVELOPER_GROUP, ADMIN_GROUP]
+      : [SESSION_GROUP, DEVELOPER_GROUP];
+  const allItems = navGroups.flatMap((g) => g.items);
 
   return (
     <>
@@ -96,7 +120,7 @@ export default function Sidebar({ active, onChange }: SidebarProps) {
         className="hidden sm:flex flex-col w-60 shrink-0 sticky top-16 h-[calc(100vh-4rem)] border-r border-md-outline-variant bg-md-surface-container-low"
       >
         <div className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.label}>
               <p className="px-3 mb-1.5 text-xs font-medium text-md-on-surface-variant/80">
                 {group.label}

@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { dbConnect } from "@/server/utils/db-connect";
-import User, { IUserDocument } from "@/server/models/user-model";
+import User, { IUserDocument, UserRole } from "@/server/models/user-model";
 
 export interface SessionUser {
   id: string;
@@ -11,6 +11,7 @@ export interface SessionUser {
   wallet: {
     coins: number;
   };
+  role: UserRole;
 }
 
 export interface Session {
@@ -46,6 +47,9 @@ export async function getSession(): Promise<Session | null> {
         name: user.name,
         image: user.image,
         wallet: { coins: user.wallet?.coins ?? 0 },
+        // Accounts that predate the role field (every account before this
+        // change) read as "user" here until an admin promotes them.
+        role: user.role ?? "user",
       },
     };
   } catch (error) {

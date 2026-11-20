@@ -6,6 +6,7 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { ApiClientService } from "@/server/services/auth/api-client";
 
 function getApiKeyFromPath(request: UserAuthenticatedRequest): string | null {
@@ -58,6 +59,6 @@ async function rotateApiKeyHandler(request: UserAuthenticatedRequest): Promise<R
 }
 
 export const POST = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   rotateApiKeyHandler,
 );

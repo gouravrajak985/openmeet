@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Video, Radio, Film, KeyRound } from "lucide-react";
 import { Session } from "@/lib/auth";
 import Sidebar, {
+  ADMIN_ONLY_TABS,
   DashboardTab,
   DASHBOARD_TAB_STORAGE_KEY,
   isDashboardTab,
@@ -14,6 +15,8 @@ import MeetingsTab from "@/components/dashboard/tabs/MeetingsTab";
 import WebinarsTab from "@/components/dashboard/tabs/WebinarsTab";
 import ApiKeysTab from "@/components/dashboard/tabs/ApiKeysTab";
 import RecordingsTab from "@/components/dashboard/tabs/RecordingsTab";
+import OverviewTab from "@/components/dashboard/tabs/OverviewTab";
+import UsersTab from "@/components/dashboard/tabs/UsersTab";
 
 interface DashboardClientProps {
   session: Session | null;
@@ -107,7 +110,14 @@ export default function DashboardClient({ session }: DashboardClientProps) {
     if (isDashboardTab(stored)) setStoredTab(stored);
   }, [tabParam]);
 
-  const activeTab: DashboardTab = isDashboardTab(tabParam) ? tabParam : (storedTab ?? "meetings");
+  const isAdmin = session?.user.role === "admin";
+  const requestedTab: DashboardTab = isDashboardTab(tabParam)
+    ? tabParam
+    : (storedTab ?? "meetings");
+  // Non-admins can't land on an admin-only tab, even via a stale ?tab= or
+  // sessionStorage value from when they were promoted/demoted.
+  const activeTab: DashboardTab =
+    ADMIN_ONLY_TABS.includes(requestedTab) && !isAdmin ? "meetings" : requestedTab;
 
   const handleTabChange = (tab: DashboardTab) => {
     sessionStorage.setItem(DASHBOARD_TAB_STORAGE_KEY, tab);
@@ -125,14 +135,16 @@ export default function DashboardClient({ session }: DashboardClientProps) {
       <DashboardHeader session={session} />
 
       <div className="flex flex-col sm:flex-row">
-        <Sidebar active={activeTab} onChange={handleTabChange} />
+        <Sidebar active={activeTab} onChange={handleTabChange} role={session.user.role} />
 
         <main className="flex-1 min-w-0">
           <div className="mx-auto w-full max-w-5xl px-4 sm:px-8 py-6 sm:py-10">
             {activeTab === "meetings" && <MeetingsTab session={session} />}
             {activeTab === "webinars" && <WebinarsTab session={session} />}
             {activeTab === "api-keys" && <ApiKeysTab />}
-            {activeTab === "recordings" && <RecordingsTab />}
+            {activeTab === "recordings" && <RecordingsTab isAdmin={isAdmin} />}
+            {activeTab === "overview" && isAdmin && <OverviewTab />}
+            {activeTab === "users" && isAdmin && <UsersTab currentUserId={session.user.id} />}
           </div>
         </main>
       </div>

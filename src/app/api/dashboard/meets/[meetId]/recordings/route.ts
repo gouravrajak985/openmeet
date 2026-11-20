@@ -6,6 +6,7 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { getSessionRecordings } from "@/server/services/recording/recording.services";
 
 function getMeetIdFromPath(request: UserAuthenticatedRequest): string | null {
@@ -31,7 +32,11 @@ async function listSessionRecordingsHandler(request: UserAuthenticatedRequest): 
       throw new ApiError("Session ID is required", 400);
     }
 
-    const recordings = await getSessionRecordings(user._id.toString(), meetId);
+    const recordings = await getSessionRecordings(
+      user._id.toString(),
+      meetId,
+      user.role === "admin",
+    );
     if (recordings === null) {
       throw new ApiError("Session not found", 404);
     }
@@ -43,6 +48,6 @@ async function listSessionRecordingsHandler(request: UserAuthenticatedRequest): 
 }
 
 export const GET = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   listSessionRecordingsHandler,
 );

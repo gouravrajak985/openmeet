@@ -6,6 +6,7 @@ import {
   userAuthMiddleware,
   UserAuthenticatedRequest,
 } from "@/server/middleware/user-auth-middleware";
+import { dashboardAccessMiddleware } from "@/server/middleware/dashboard-access-middleware";
 import { createSession } from "@/server/services/meet/meet.services";
 import { generateToken } from "@/server/services/livekit/generate-token";
 import { IParticipant, ParticipantRole } from "@/types/roles";
@@ -89,6 +90,6 @@ async function createMeetHandler(request: UserAuthenticatedRequest): Promise<Res
 }
 
 export const POST = runMiddlewares(
-  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware],
+  [requestIdMiddleware, ipRateLimitMiddleware, userAuthMiddleware, dashboardAccessMiddleware],
   createMeetHandler,
 );

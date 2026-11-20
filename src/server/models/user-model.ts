@@ -1,6 +1,8 @@
 import mongoose, { Schema } from "mongoose";
 import { config } from "../utils/config";
 
+export type UserRole = "user" | "client" | "admin";
+
 export interface IWallet {
   coins: number;
 }
@@ -11,6 +13,7 @@ export interface IUser {
   image?: string;
   googleId: string;
   wallet: IWallet;
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,6 +24,7 @@ export interface IUserDocument extends mongoose.Document {
   image?: string;
   googleId: string;
   wallet: IWallet;
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -64,6 +68,15 @@ const UserSchema = new Schema<IUserDocument>(
     wallet: {
       type: WalletSchema,
       default: () => ({ coins: 0 }),
+    },
+    // Default "user" has zero dashboard access — brand new sign-ups and the
+    // one-time migration of every pre-existing account both land here. An
+    // admin promotes accounts to "client" (or "admin") from the dashboard.
+    role: {
+      type: String,
+      enum: ["user", "client", "admin"],
+      default: "user",
+      index: true,
     },
   },
   {

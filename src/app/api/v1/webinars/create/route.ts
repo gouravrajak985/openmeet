@@ -13,6 +13,7 @@ import { createInstantWebinar } from "@/server/services/webinar/webinar.services
 import { IParticipant, ParticipantRole } from "@/types/roles";
 import { generateToken } from "@/server/services/livekit/generate-token";
 import { config } from "@/server/utils/config";
+import User from "@/server/models/user-model";
 
 // POST /api/private/meet - Generates room and returns two tokens (Host and Participant)
 export async function createWebinarHandler(request: AuthenticatedRequest) {
@@ -28,6 +29,16 @@ export async function createWebinarHandler(request: AuthenticatedRequest) {
     // owner (the single-tenant CLI flow) have none, so stay unattributed and
     // unbilled, same as today.
     const ownerId = host.createdBy ? host.createdBy.toString() : undefined;
+    if (ownerId) {
+      // An owner who's been demoted to "user" (locked out of the dashboard)
+      // loses access through their API keys too, not just the UI — the
+      // dashboard access gate would be pointless otherwise.
+      const owner = await User.findById(ownerId).select("role").lean();
+      const ownerRole = owner?.role ?? "user";
+      if (!owner || ownerRole === "user") {
+        throw new ApiError("This API key's owner no longer has dashboard access", 403);
+      }
+    }
     // Call service to generate room code and save in MongoDB
     const webinar = await createInstantWebinar(passcode, canRecord, canTranscription, ownerId);
     if (!webinar || !webinar.roomId) {

@@ -47,29 +47,33 @@ function isDuplicateKeyError(err: unknown): boolean {
 }
 
 /**
- * Checks the user has enough coins and deducts COINS_PER_MEET. Shared by
- * every session-creation path (dashboard and API-key-created webinars) so
- * they're billed identically.
+ * Checks the user has enough coins and deducts COINS_PER_MEET, atomically —
+ * the balance check and the decrement are one findOneAndUpdate, guarded by
+ * `coins >= COINS_PER_MEET` in the filter, so two concurrent charges against
+ * a balance of exactly 1 coin can't both succeed and drive it negative.
+ * Shared by every session-creation path (dashboard and API-key-created
+ * webinars) so they're billed identically.
  */
 export async function chargeOneCoin(userId: string): Promise<void> {
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: userId, "wallet.coins": { $gte: COINS_PER_MEET } },
+    { $inc: { "wallet.coins": -COINS_PER_MEET } },
+    { new: true },
+  );
+  if (updatedUser) {
+    return;
+  }
+
+  // Either the user doesn't exist, or they do but didn't have enough coins —
+  // a second read only on this (already-failing) path to report which.
   const user = await User.findById(userId);
   if (!user) {
     throw new ApiError("User not found", 404);
   }
-  if (user.wallet.coins < COINS_PER_MEET) {
-    throw new ApiError(
-      `Insufficient coins. You need ${COINS_PER_MEET} coin(s) to create a session. Current balance: ${user.wallet.coins}`,
-      402,
-    );
-  }
-  const updatedUser = await User.findByIdAndUpdate(
-    userId,
-    { $inc: { "wallet.coins": -COINS_PER_MEET } },
-    { new: true },
+  throw new ApiError(
+    `Insufficient coins. You need ${COINS_PER_MEET} coin(s) to create a session. Current balance: ${user.wallet.coins}`,
+    402,
   );
-  if (!updatedUser) {
-    throw new ApiError("Failed to update user wallet", 500);
-  }
 }
 
 /** Refunds a coin charged by chargeOneCoin, e.g. when room creation fails. */

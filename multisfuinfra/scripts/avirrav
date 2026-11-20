@@ -391,6 +391,10 @@ turn:
   domain: \$TURN_HOST
   udp_port: 3478
 \$TURN_TLS_CONFIG
+relay:
+  enabled: ${SFU_RELAY_ENABLED:-false}
+  port: ${SFU_RELAY_PORT:-7890}
+  max_participants_per_node: ${SFU_RELAY_MAX_PER_NODE:-500}
 ${WEBHOOK_YAML}logging:
   level: info
 EOFCONFIG
@@ -1074,7 +1078,8 @@ do_setup_security_groups() {
     ensure_sg_ingress "$SFU_SG" udp 7882 "$SFU_SG"
     ensure_sg_ingress "$SFU_SG" tcp 5349 0.0.0.0/0   # TURN/TLS, old port (kept until all nodes use TURN_TLS_PORT)
     ensure_sg_ingress "$SFU_SG" tcp "$TURN_TLS_PORT" 0.0.0.0/0   # TURN/TLS on 443 (strict firewalls)
-    ENSURED_SG_CREATED=$SFU_NEW; report_sg "SFU" "$SFU_SG" "WebRTC, TURN (incl. TLS ${TURN_TLS_PORT}), media ports"
+    ensure_sg_ingress "$SFU_SG" udp "${SFU_RELAY_PORT:-7890}" "$SFU_SG"   # cascading relay, only between SFU nodes
+    ENSURED_SG_CREATED=$SFU_NEW; report_sg "SFU" "$SFU_SG" "WebRTC, TURN (incl. TLS ${TURN_TLS_PORT}), media ports, relay ${SFU_RELAY_PORT:-7890} between SFUs"
 
     print_step 4 6 "Ingress Security Group"
     ensure_sg "$INGRESS_SG_NAME" "Ingress security group"; INGRESS_SG="$ENSURED_SG_ID"; INGRESS_NEW=$ENSURED_SG_CREATED

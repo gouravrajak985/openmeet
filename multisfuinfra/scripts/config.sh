@@ -26,6 +26,16 @@ export EGRESS_INSTANCE_TYPE="m6i.2xlarge"
 # SFU_MIN=2 ensures multi-node PSRPC via Redis (single-node local bus has streaming issues)
 export SFU_MIN=2
 export SFU_MAX=50
+
+# Cascading SFU (relay): a class fills one SFU node up to this many students,
+# then new students go to the next node; the host's media is relayed between
+# nodes once (UDP SFU_RELAY_PORT, open only between SFU nodes).
+# Load test (c6i.2xlarge): 550 per node at ~23% CPU, 0% screen loss.
+# After changing: update-sfu-config, then a rolling refresh OUTSIDE class hours
+# (old and new nodes must not share a live class while relay is being switched on).
+export SFU_RELAY_ENABLED=true
+export SFU_RELAY_PORT=7890
+export SFU_RELAY_MAX_PER_NODE=500
 export INGRESS_MIN=1
 export INGRESS_MAX=5
 export EGRESS_MIN=1

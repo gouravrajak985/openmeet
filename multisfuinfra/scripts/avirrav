@@ -245,18 +245,41 @@ ensure_host_rule() {
     fi
 }
 
+# egress_build_context
+# The egress Dockerfile (build/egress/Dockerfile.avirrav) copies from "sfu/" and
+# "egress/" in its build context. The repos are cloned as sherymeet-sfu and
+# sherymeet-egress, so stage a small temporary context with exactly those two
+# folders (no .git), instead of sending the whole parent folder to Docker.
+# Prints the staging folder; remove it with egress_build_context_cleanup.
+egress_build_context() {
+    local stage
+    stage="$(mktemp -d "${TMPDIR:-/tmp}/avirrav-egress-ctx.XXXXXX")" || return 1
+    rsync -a --exclude .git --exclude node_modules "$SFU_FULL_PATH/" "$stage/sfu/" || return 1
+    rsync -a --exclude .git --exclude node_modules "$EGRESS_FULL_PATH/" "$stage/egress/" || return 1
+    echo "$stage"
+}
+egress_build_context_cleanup() {
+    case "$1" in */avirrav-egress-ctx.*) rm -rf -- "$1" ;; esac
+}
+
 # build_sfu_userdata
 # Renders the SFU boot script (LiveKit config + container start) and sets
 # SFU_USERDATA (base64). Needs: AWS_REGION ECR_REGISTRY API_KEY_PARAM
 # API_SECRET_PARAM REDIS_PARAM REDIS_ENDPOINT TURN_DOMAIN SFU_ECR_REPO WEBHOOK_URLS
-# DOMAIN_NAME TURN_EIP_PURPOSE TURN_TLS_PORT (config.sh).
+# DOMAIN_NAME TURN_NODE_PREFIX TURN_DNS_TTL TURN_TLS_PORT (config.sh).
 # Optional: TURN certificate in SSM (TURN_CERT_PARAM / TURN_KEY_PARAM) for TURN/TLS.
-# At boot each node claims a TURN Elastic IP slot (created by setup-turn).
+# At boot each node registers its own TURN DNS name (see config.sh, setup-turn).
 build_sfu_userdata() {
     local u
     # SSM parameter names for TURN/TLS certs (optional)
     TURN_CERT_PARAM="/${NAME_PREFIX}/turn/cert"
     TURN_KEY_PARAM="/${NAME_PREFIX}/turn/key"
+    # Route 53 zone the nodes register their TURN names in
+    TURN_ZONE_ID="$(find_hosted_zone "$DOMAIN_NAME")"
+    if [ -z "$TURN_ZONE_ID" ]; then
+        print_err "No Route 53 hosted zone for $DOMAIN_NAME (needed for per-node TURN names)"
+        return 1
+    fi
 
     WEBHOOK_YAML=""
     if [ -n "${WEBHOOK_URLS// /}" ]; then
@@ -301,20 +324,28 @@ TOKEN=\$(curl -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-met
 PRIVATE_IP=\$(curl -H "X-aws-ec2-metadata-token: \$TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
 INSTANCE_ID=\$(curl -s -H "X-aws-ec2-metadata-token: \$TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
 
-# Claim a TURN Elastic IP slot: a stable public IP plus this node's own TURN name
-# (turn-<slot>.${DOMAIN_NAME}), so a student's TURN connection always lands on the
-# node that hosts their room. --no-allow-reassociation makes two nodes booting at
-# the same time pick different slots. No free slot: fall back to the shared name.
+# Register this node's own TURN name: ${TURN_NODE_PREFIX}<instance-id>.${DOMAIN_NAME} -> public IP.
+# The node advertises that name, so a student's TURN connection always lands on the
+# node that hosts their room. Done before the SFU starts, and the boot waits until
+# Route 53 has the record live. Any failure: fall back to the shared ${TURN_DOMAIN}.
 TURN_HOST="${TURN_DOMAIN}"
-for ALLOC in \$(aws ec2 describe-addresses --region ${AWS_REGION} --filters "Name=tag:Purpose,Values=${TURN_EIP_PURPOSE}" --query 'Addresses[?AssociationId==null].AllocationId' --output text); do
-    if aws ec2 associate-address --region ${AWS_REGION} --instance-id "\$INSTANCE_ID" --allocation-id "\$ALLOC" --no-allow-reassociation >/dev/null 2>&1; then
-        SLOT=\$(aws ec2 describe-addresses --region ${AWS_REGION} --allocation-ids "\$ALLOC" --query 'Addresses[0].Tags[*].[Key,Value]' --output text | awk '\$1=="Slot"{print \$2}')
-        [ -n "\$SLOT" ] && TURN_HOST="turn-\$SLOT.${DOMAIN_NAME}"
-        echo "Claimed TURN Elastic IP \$ALLOC (slot \$SLOT) -> \$TURN_HOST"
-        break
+PUBLIC_IP=\$(curl -s -H "X-aws-ec2-metadata-token: \$TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
+NODE_NAME="${TURN_NODE_PREFIX}\${INSTANCE_ID#i-}.${DOMAIN_NAME}"
+if [ -n "\$PUBLIC_IP" ]; then
+    jq -n --arg n "\$NODE_NAME" --arg ip "\$PUBLIC_IP" --argjson ttl ${TURN_DNS_TTL} \\
+        '{Changes:[{Action:"UPSERT",ResourceRecordSet:{Name:\$n,Type:"A",TTL:\$ttl,ResourceRecords:[{Value:\$ip}]}}]}' > /tmp/turn-node.json
+    if CHANGE_ID=\$(aws route53 change-resource-record-sets --region ${AWS_REGION} --hosted-zone-id ${TURN_ZONE_ID} --change-batch file:///tmp/turn-node.json --query ChangeInfo.Id --output text) \\
+        && aws route53 wait resource-record-sets-changed --region ${AWS_REGION} --id "\$CHANGE_ID"; then
+        TURN_HOST="\$NODE_NAME"
+        echo "Registered TURN name \$NODE_NAME -> \$PUBLIC_IP"
     fi
-done
-[ "\$TURN_HOST" = "${TURN_DOMAIN}" ] && echo "WARNING: no free TURN Elastic IP slot; using shared ${TURN_DOMAIN}"
+    # Also add this node to the shared fallback name (one multi-value entry per node).
+    jq -n --arg n "${TURN_DOMAIN}" --arg id "\$INSTANCE_ID" --arg ip "\$PUBLIC_IP" --argjson ttl ${TURN_DNS_TTL} \\
+        '{Changes:[{Action:"UPSERT",ResourceRecordSet:{Name:\$n,Type:"A",SetIdentifier:\$id,MultiValueAnswer:true,TTL:\$ttl,ResourceRecords:[{Value:\$ip}]}}]}' > /tmp/turn-shared.json
+    aws route53 change-resource-record-sets --region ${AWS_REGION} --hosted-zone-id ${TURN_ZONE_ID} --change-batch file:///tmp/turn-shared.json >/dev/null \\
+        || echo "WARNING: could not add this node to ${TURN_DOMAIN} (run setup-turn to convert it to multi-value)"
+fi
+[ "\$TURN_HOST" = "${TURN_DOMAIN}" ] && echo "WARNING: TURN DNS registration failed; using shared ${TURN_DOMAIN}"
 
 # Get secrets from SSM
 API_KEY=\$(aws ssm get-parameter --region ${AWS_REGION} --name ${API_KEY_PARAM} --query 'Parameter.Value' --output text)
@@ -1175,67 +1206,81 @@ do_check_security_groups_status() {
 }
 
 # ============================================================================
-# SETUP TURN (Elastic IP per SFU node + DNS)
+# SETUP TURN (per-node TURN DNS names)
 # ============================================================================
 
-# Creates TURN_SLOTS Elastic IPs tagged Purpose=TURN_EIP_PURPOSE / Slot=N and the
-# DNS records turn-N.DOMAIN_NAME -> slot N, plus TURN_DOMAIN -> all slots.
-# SFU nodes claim a free slot at boot (see build_sfu_userdata), so the records
-# never need editing when nodes are replaced. Safe to re-run; never releases IPs.
+# Syncs TURN DNS with the running SFU nodes. Nodes register themselves at boot
+# (build_sfu_userdata); this command converts/cleans the records around them:
+#   - ${TURN_NODE_PREFIX}<instance-id>.DOMAIN_NAME -> node public IP, per running node
+#   - TURN_DOMAIN as multi-value: one entry per running node (SetIdentifier = instance id)
+#   - removes entries of nodes that are gone, an old single (non-multi-value)
+#     TURN_DOMAIN record, and old Elastic IP slot names (turn-1, turn-2, ...)
+# Safe to re-run. Never touches Elastic IPs (it only reports unused ones).
 do_setup_turn() {
     print_header "SETUP TURN"
     load_config
 
-    print_step 1 3 "Checking prerequisites"
+    print_step 1 4 "Checking prerequisites"
     check_aws || return 1
+    command -v jq >/dev/null || { print_err "jq is required"; return 1; }
     HOSTED_ZONE_ID=$(find_hosted_zone "$DOMAIN_NAME")
     if [ -z "$HOSTED_ZONE_ID" ] || [ "$HOSTED_ZONE_ID" = "None" ]; then
         print_err "No Route 53 hosted zone for $DOMAIN_NAME. Run setup-domain first."
         return 1
     fi
-    print_ok "Hosted zone: $HOSTED_ZONE_ID, slots: $TURN_SLOTS, TURN/TLS port: $TURN_TLS_PORT"
+    print_ok "Hosted zone: $HOSTED_ZONE_ID, TURN/TLS port: $TURN_TLS_PORT"
 
-    print_step 2 3 "Elastic IPs (one per slot)"
-    local slot alloc ip all_ips=()
-    for slot in $(seq 1 "$TURN_SLOTS"); do
-        read -r alloc ip <<< "$(aws ec2 describe-addresses --region "$AWS_REGION" \
-            --filters "Name=tag:Purpose,Values=$TURN_EIP_PURPOSE" "Name=tag:Slot,Values=$slot" \
-            --query 'Addresses[0].[AllocationId,PublicIp]' --output text)"
-        if [ -z "$alloc" ] || [ "$alloc" = "None" ]; then
-            read -r alloc ip <<< "$(aws ec2 allocate-address --region "$AWS_REGION" --domain vpc \
-                --tag-specifications "ResourceType=elastic-ip,Tags=[{Key=Name,Value=${TURN_EIP_PURPOSE}-${slot}},{Key=Purpose,Value=${TURN_EIP_PURPOSE}},{Key=Slot,Value=${slot}}]" \
-                --query '[AllocationId,PublicIp]' --output text || true)"
-            if [ -z "$alloc" ] || [ -z "$ip" ] || [ "$alloc" = "None" ]; then
-                print_err "Slot $slot: could not allocate an Elastic IP (quota reached?). DNS left unchanged."
-                print_info "Either raise the 'EC2-VPC Elastic IPs' quota, or reuse a free Elastic IP by tagging it:"
-                print_info "  aws ec2 create-tags --region $AWS_REGION --resources <eipalloc-id> --tags Key=Purpose,Value=$TURN_EIP_PURPOSE Key=Slot,Value=$slot Key=Name,Value=${TURN_EIP_PURPOSE}-${slot}"
-                print_info "then re-run setup-turn."
-                return 1
-            fi
-            print_ok "Slot $slot: allocated $ip ($alloc)"
-        else
-            print_ok "Slot $slot: exists $ip ($alloc)"
-        fi
-        all_ips+=("$ip")
-    done
+    print_step 2 4 "Running SFU nodes"
+    local nodes
+    nodes=$(aws ec2 describe-instances --region "$AWS_REGION" \
+        --filters "Name=tag:Name,Values=$SFU_INSTANCE_NAME" "Name=instance-state-name,Values=pending,running" \
+        --query 'Reservations[].Instances[].{id:InstanceId,ip:PublicIpAddress}' --output json)
+    echo "$nodes" | jq -r '.[] | "    • \(.id)  \(.ip // "no public IP")"'
+    if [ "$(echo "$nodes" | jq 'map(select(.ip != null)) | length')" -eq 0 ]; then
+        print_err "No running SFU node with a public IP; nothing to point TURN at. DNS left unchanged."
+        return 1
+    fi
 
-    print_step 3 3 "DNS records"
-    local changes="" values=""
-    slot=0
-    for ip in "${all_ips[@]}"; do
-        slot=$((slot + 1))
-        changes+="{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"turn-${slot}.${DOMAIN_NAME}\",\"Type\":\"A\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$ip\"}]}},"
-        values+="{\"Value\":\"$ip\"},"
-    done
-    changes+="{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"${TURN_DOMAIN}\",\"Type\":\"A\",\"TTL\":300,\"ResourceRecords\":[${values%,}]}}"
-    aws route53 change-resource-record-sets --hosted-zone-id "$HOSTED_ZONE_ID" \
-        --change-batch "{\"Changes\":[${changes}]}" >/dev/null
-    for slot in $(seq 1 "$TURN_SLOTS"); do print_ok "turn-${slot}.${DOMAIN_NAME} -> ${all_ips[$((slot - 1))]}"; done
-    print_ok "${TURN_DOMAIN} -> ${all_ips[*]}"
+    print_step 3 4 "Syncing TURN DNS records"
+    local records batch
+    records=$(aws route53 list-resource-record-sets --hosted-zone-id "$HOSTED_ZONE_ID" --output json)
+    batch=$(jq -n --argjson rr "$records" --argjson nodes "$nodes" \
+        --arg shared "${TURN_DOMAIN}." --arg pre "$TURN_NODE_PREFIX" --arg dom ".${DOMAIN_NAME}." \
+        --argjson ttl "$TURN_DNS_TTL" '
+      ($nodes | map(select(.ip != null))) as $live
+      | ($live | map(.id | ltrimstr("i-"))) as $ids
+      | [ $rr.ResourceRecordSets[] | select(.Type == "A")
+          | select(
+              # old single (non-multi-value) shared record: replaced by per-node entries
+              (.Name == $shared and .SetIdentifier == null)
+              # shared entries of nodes that are gone
+              or (.Name == $shared and .SetIdentifier != null and ((.SetIdentifier | ltrimstr("i-")) as $s | ($ids | index($s)) == null))
+              # per-node names: old Elastic IP slots (turn-1...) or nodes that are gone
+              or ((.Name | startswith($pre)) and (.Name | endswith($dom))
+                  and ((.Name | ltrimstr($pre) | rtrimstr($dom)) as $s
+                       | ($s | test("^[0-9]{1,3}$")) or (($s | test("^[0-9a-f]{8,17}$")) and ($ids | index($s)) == null))))
+          | {Action: "DELETE", ResourceRecordSet: .} ]
+      + [ $live[] | {Action: "UPSERT", ResourceRecordSet: {Name: "\($pre)\(.id | ltrimstr("i-"))\($dom)", Type: "A", TTL: $ttl, ResourceRecords: [{Value: .ip}]}} ]
+      + [ $live[] | {Action: "UPSERT", ResourceRecordSet: {Name: $shared, Type: "A", SetIdentifier: .id, MultiValueAnswer: true, TTL: $ttl, ResourceRecords: [{Value: .ip}]}} ]
+      | {Comment: "avirrav setup-turn: per-node TURN names", Changes: .}')
+    echo "$batch" | jq -r '.Changes[] | "    \(.Action | ascii_downcase)  \(.ResourceRecordSet.Name)\(if .ResourceRecordSet.SetIdentifier then " [\(.ResourceRecordSet.SetIdentifier)]" else "" end) -> \(.ResourceRecordSet.ResourceRecords | map(.Value) | join(", "))"'
+    local change_id
+    change_id=$(aws route53 change-resource-record-sets --hosted-zone-id "$HOSTED_ZONE_ID" \
+        --change-batch "$batch" --query 'ChangeInfo.Id' --output text) || { print_err "Route 53 rejected the change; DNS left unchanged."; return 1; }
+    aws route53 wait resource-record-sets-changed --id "$change_id"
+    print_ok "TURN DNS in sync ($change_id)"
 
-    echo ""
-    print_info "Next: setup-security-groups and setup-iam (port ${TURN_TLS_PORT}, Elastic IP permissions),"
-    print_info "then update-sfu-config and 'rolling-refresh sfu' OUTSIDE class time so nodes claim the IPs."
+    print_step 4 4 "Unused Elastic IPs (old TURN slots)"
+    local eips
+    eips=$(aws ec2 describe-addresses --region "$AWS_REGION" \
+        --filters "Name=tag:Purpose,Values=${PROJECT_NAME}-${ENVIRONMENT}-sfu-turn" \
+        --query 'Addresses[?AssociationId==null].[PublicIp,AllocationId]' --output text)
+    if [ -n "$eips" ]; then
+        print_warn "Old TURN Elastic IPs are no longer used (about \$3.6/month each). Release when ready:"
+        echo "$eips" | while read -r ip alloc; do print_info "  aws ec2 release-address --region $AWS_REGION --allocation-id $alloc   # $ip"; done
+    else
+        print_ok "None"
+    fi
     echo ""
 }
 
@@ -1305,10 +1350,22 @@ EOFPOLICY
 
     print_step 2 5 "SFU IAM Role"
     ensure_ec2_role "$SFU_ROLE_NAME" "$SFU_PROFILE_NAME" "SFU"
-    # SFU nodes claim a TURN Elastic IP slot at boot (see setup-turn / build_sfu_userdata).
-    aws iam put-role-policy --role-name "$SFU_ROLE_NAME" --policy-name "TurnElasticIP" \
-        --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["ec2:DescribeAddresses","ec2:AssociateAddress"],"Resource":"*"}]}'
-    print_ok "SFU policy ensured (TurnElasticIP: describe + associate Elastic IPs)"
+    # SFU nodes register their own TURN DNS name at boot (see build_sfu_userdata):
+    # change/list records in this domain's hosted zone only, and wait for the change.
+    local turn_zone
+    turn_zone="$(find_hosted_zone "$DOMAIN_NAME")"
+    if [ -z "$turn_zone" ]; then
+        print_err "No Route 53 hosted zone for $DOMAIN_NAME (needed for per-node TURN names)"
+        return 1
+    fi
+    aws iam put-role-policy --role-name "$SFU_ROLE_NAME" --policy-name "TurnDNS" \
+        --policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[
+          {\"Effect\":\"Allow\",\"Action\":[\"route53:ChangeResourceRecordSets\",\"route53:ListResourceRecordSets\"],\"Resource\":\"arn:aws:route53:::hostedzone/${turn_zone}\"},
+          {\"Effect\":\"Allow\",\"Action\":\"route53:GetChange\",\"Resource\":\"arn:aws:route53:::change/*\"}]}"
+    print_ok "SFU policy ensured (TurnDNS: records in hosted zone $turn_zone)"
+    # The Elastic IP approach is gone; drop its old permission if present.
+    aws iam delete-role-policy --role-name "$SFU_ROLE_NAME" --policy-name "TurnElasticIP" 2>/dev/null \
+        && print_info "Removed old TurnElasticIP policy" || true
 
     print_step 3 5 "Ingress IAM Role"
     ensure_ec2_role "$INGRESS_ROLE_NAME" "$INGRESS_PROFILE_NAME" "Ingress"
@@ -2101,7 +2158,7 @@ do_setup_alb() {
     # Only RTC subdomains point at this ALB; the root domain is left for the website.
     # TURN is NOT aliased here: an HTTP load balancer cannot carry TURN (raw UDP/TCP/TLS),
     # and LiveKit only relays to media ports on the node that receives the TURN connection.
-    # setup-turn points turn-N / $TURN_DOMAIN at per-node Elastic IPs instead.
+    # Each SFU node registers its own TURN name at boot; setup-turn syncs/cleans them.
     install -m 600 /dev/null /tmp/dns-records.json
     cat > /tmp/dns-records.json << EOF
 {
@@ -2117,7 +2174,7 @@ EOF
         --change-batch file:///tmp/dns-records.json >/dev/null
     rm -f /tmp/dns-records.json
     print_ok "DNS A records created ($SFU_DOMAIN, $WHIP_DOMAIN, $EGRESS_DOMAIN -> $ALB_NAME)"
-    print_info "TURN DNS (turn-N and $TURN_DOMAIN) is managed by setup-turn, not by the ALB"
+    print_info "TURN DNS (${TURN_NODE_PREFIX}<node> and $TURN_DOMAIN) is managed by the SFU nodes + setup-turn, not by the ALB"
 
     echo ""
     echo -e "${GREEN}┌──────────────────────────────────────────────────┐${NC}"
@@ -2433,18 +2490,20 @@ do_setup_services() {
 
     print_step 6 12 "Building Egress Image (amd64)"
     if [ -d "$EGRESS_FULL_PATH" ]; then
-        # Egress needs sfu module, so use parent directory as build context
-        PARENT_DIR="$(dirname "$EGRESS_FULL_PATH")"
-        echo -e "    ${GRAY}Building from $PARENT_DIR (egress + sfu)${NC}"
+        # Egress needs the sfu module: build from a staged context with sfu/ + egress/
+        PARENT_DIR="$(egress_build_context)" || { print_error "Could not stage egress build context"; return 1; }
+        echo -e "    ${GRAY}Building from $EGRESS_FULL_PATH + $SFU_FULL_PATH (staged)${NC}"
         echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
         GST_VERSION=$(cat "$EGRESS_FULL_PATH/.gst-version" 2>/dev/null || echo "1.24.12")
         docker build --progress=plain --platform linux/amd64 \
             --build-arg GSTVERSION="$GST_VERSION" \
             -t "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" \
-            -f "$EGRESS_FULL_PATH/build/egress/Dockerfile.avirrav" "$PARENT_DIR" 2>&1 | while read line; do
+            -f "$PARENT_DIR/egress/build/egress/Dockerfile.avirrav" "$PARENT_DIR" 2>&1 | while read line; do
             echo -e "    ${GRAY}│${NC} $line"
         done
-        if [ ${PIPESTATUS[0]} -eq 0 ]; then
+        EGRESS_BUILD_RC=${PIPESTATUS[0]}
+        egress_build_context_cleanup "$PARENT_DIR"
+        if [ $EGRESS_BUILD_RC -eq 0 ]; then
             echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
             print_ok "Egress image built"
         else
@@ -2809,15 +2868,16 @@ do_rebuild_deploy() {
 
     print_step 5 7 "Building Egress Image (amd64)"
     if [ -d "$EGRESS_FULL_PATH" ]; then
-        PARENT_DIR="$(dirname "$EGRESS_FULL_PATH")"
+        PARENT_DIR="$(egress_build_context)" || { print_error "Could not stage egress build context"; return 1; }
         GST_VERSION=$(cat "$EGRESS_FULL_PATH/.gst-version" 2>/dev/null || echo "1.24.12")
         echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
         docker build --progress=plain --platform linux/amd64 \
             --build-arg GSTVERSION="$GST_VERSION" \
             -t "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" \
-            -f "$EGRESS_FULL_PATH/build/egress/Dockerfile.avirrav" "$PARENT_DIR" 2>&1 | while read line; do
+            -f "$PARENT_DIR/egress/build/egress/Dockerfile.avirrav" "$PARENT_DIR" 2>&1 | while read line; do
             echo -e "    ${GRAY}│${NC} $line"
         done
+        egress_build_context_cleanup "$PARENT_DIR"
         echo -e "    ${GRAY}─────────────────────────────────────────${NC}"
         if docker image inspect "${ECR_REGISTRY}/${EGRESS_ECR_REPO}:latest" > /dev/null 2>&1; then
             print_ok "Egress image built"
@@ -3474,9 +3534,9 @@ print_command_reference() {
         "Creates or verifies the load balancer, target groups, HTTPS/HTTP listeners," \
         "whip./egress. routing rules, and DNS for sfu, whip, egress (not the root domain)."
     help_cmd "$p" setup-turn "" \
-        "Creates one Elastic IP per TURN slot (TURN_SLOTS, default SFU_MIN) and DNS" \
-        "turn-N.DOMAIN_NAME + TURN_DOMAIN. SFU nodes claim a free slot at boot and advertise" \
-        "their own turn-N name with TURN/TLS on TURN_TLS_PORT (443). Never releases IPs."
+        "Syncs TURN DNS with the running SFU nodes: turn-<instance-id>.DOMAIN_NAME per node" \
+        "and TURN_DOMAIN as one multi-value entry per node; removes entries of gone nodes." \
+        "Nodes register themselves at boot; run this after a refresh to clean up. Lists unused EIPs."
     help_cmd "$p" setup-services "" \
         "Builds SFU/ingress/egress images (amd64), pushes them to ECR, creates the LiveKit" \
         "API key/secret in SSM (first run), launch templates and auto-scaling groups" \

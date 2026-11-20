@@ -19,8 +19,38 @@ import {
   CalendarClock,
   Settings2,
   RefreshCw,
+  Film,
+  Download,
+  AlertCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatDateTime, formatDuration } from "@/lib/dashboard-format";
+
+interface SessionRecording {
+  egressId: string;
+  recordingStatus: "starting" | "recording" | "ending" | "completed" | "failed" | "aborted";
+  duration?: number;
+  startedAt?: string;
+  endedAt?: string;
+  createdAt: string;
+  hasFile: boolean;
+}
+
+const recordingStatusLabel: Record<SessionRecording["recordingStatus"], string> = {
+  starting: "Starting",
+  recording: "Recording",
+  ending: "Finishing",
+  completed: "Ready",
+  failed: "Failed",
+  aborted: "Aborted",
+};
+
+function formatSecondsDuration(seconds?: number): string {
+  if (!seconds) return "—";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}
 
 interface MeetDetails {
   meetCode: string;
@@ -60,22 +90,6 @@ const statusConfig = {
   },
 };
 
-function formatDateTime(dateString: string | null): string {
-  if (!dateString) return "—";
-  return new Date(dateString).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
-function formatDuration(start: string | null, end: string | null): string {
-  if (!start) return "—";
-  const ms = (end ? new Date(end).getTime() : Date.now()) - new Date(start).getTime();
-  const mins = Math.max(0, Math.round(ms / 60000));
-  if (mins < 60) return `${mins} min`;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
-}
-
 function Card({
   icon: Icon,
   title,
@@ -108,6 +122,31 @@ export default function MeetDetailPage() {
   const [isEnding, setIsEnding] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
+  const [recordings, setRecordings] = useState<SessionRecording[]>([]);
+  const [isLoadingRecordings, setIsLoadingRecordings] = useState(true);
+  const [actingEgressId, setActingEgressId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadRecordings() {
+      try {
+        const res = await fetch(`/api/dashboard/meets/${meetId}/recordings`);
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.success && data.data?.recordings) {
+          setRecordings(data.data.recordings);
+        }
+      } catch (err) {
+        console.error("Failed to fetch recordings:", err);
+      } finally {
+        if (!cancelled) setIsLoadingRecordings(false);
+      }
+    }
+    loadRecordings();
+    return () => {
+      cancelled = true;
+    };
+  }, [meetId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,6 +191,24 @@ export default function MeetDetailPage() {
       toast.error(err instanceof Error ? err.message : "Failed to refresh URL");
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const openRecording = async (egressId: string, mode: "view" | "download") => {
+    setActingEgressId(egressId);
+    try {
+      const res = await fetch(
+        `/api/dashboard/recordings/${encodeURIComponent(egressId)}/signed-url?mode=${mode}`,
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || "Failed to open recording");
+      }
+      window.open(data.data.url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to open recording");
+    } finally {
+      setActingEgressId(null);
     }
   };
 
@@ -427,6 +484,79 @@ export default function MeetDetailPage() {
                 ))}
               </div>
             </Card>
+
+            <div className="mt-5">
+              <Card icon={Film} title="Recordings">
+                {isLoadingRecordings ? (
+                  <div className="flex items-center justify-center py-4">
+                    <Loader2 className="w-5 h-5 animate-spin text-md-primary" />
+                  </div>
+                ) : recordings.length === 0 ? (
+                  <p className="text-sm text-md-on-surface-variant">
+                    No recordings for this session yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {recordings.map((rec) => {
+                      const isReady = rec.recordingStatus === "completed" && rec.hasFile;
+                      const isActing = actingEgressId === rec.egressId;
+                      return (
+                        <div
+                          key={rec.egressId}
+                          className="flex items-center justify-between gap-3 flex-wrap"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm text-md-on-surface">
+                              {recordingStatusLabel[rec.recordingStatus]} ·{" "}
+                              {formatSecondsDuration(rec.duration)}
+                            </p>
+                            <p className="text-xs text-md-on-surface-variant">
+                              {formatDateTime(rec.startedAt ?? rec.createdAt)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isReady ? (
+                              <>
+                                <button
+                                  onClick={() => openRecording(rec.egressId, "view")}
+                                  disabled={isActing}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-md-primary text-md-on-primary rounded-lg hover:bg-md-primary-hover transition-colors disabled:opacity-50"
+                                >
+                                  {isActing ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Play className="w-3.5 h-3.5" />
+                                  )}
+                                  View
+                                </button>
+                                <button
+                                  onClick={() => openRecording(rec.egressId, "download")}
+                                  disabled={isActing}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-md-surface-container-high text-md-on-surface rounded-lg hover:bg-md-outline-variant/30 transition-colors disabled:opacity-50"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  Download
+                                </button>
+                              </>
+                            ) : rec.recordingStatus === "failed" ||
+                              rec.recordingStatus === "aborted" ? (
+                              <span className="inline-flex items-center gap-1.5 text-xs text-md-on-surface-variant">
+                                <AlertCircle className="w-3.5 h-3.5" />
+                                Unavailable
+                              </span>
+                            ) : (
+                              <span className="text-xs text-md-on-surface-variant">
+                                Processing...
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            </div>
           </div>
 
           {/* Right column */}

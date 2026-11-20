@@ -51,12 +51,11 @@ async function main() {
   await dbConnect();
 
   // No `creator` — single-tenant clients aren't owned by a platform user.
-  const { client, plaintextSecret } = await ApiClientService.createApiClient(
+  const { client, plaintextSecret } = await ApiClientService.createApiClient({
     name,
-    domains,
-    undefined,
+    allowedDomains: domains,
     allowRecording,
-  );
+  });
 
   console.log("\nAPI client created. Store these now — the secret is shown only once:\n");
   console.log(`  SHERYMEET_API_KEY=${client.apiKey}`);

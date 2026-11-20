@@ -9,29 +9,38 @@ export class ApiClientService {
    * Generates a secure API key and secret, encrypts the secret, and saves the client.
    * Returns the database client document and the unencrypted plaintext secret (only returned ONCE).
    */
-  static async createApiClient(
-    name: string,
-    allowedDomains: string[] = [],
-    creator?: { id: string; name?: string; avatarUrl?: string },
-    allowRecording: boolean = false,
-  ): Promise<{ client: IApiClient; plaintextSecret: string }> {
+  static async createApiClient(options: {
+    name: string;
+    allowedDomains?: string[];
+    creator?: { id: string; name?: string; avatarUrl?: string };
+    allowRecording?: boolean;
+    allowTranscription?: boolean;
+    rateLimit?: number;
+    burstLimit?: number;
+    dailyLimit?: number;
+  }): Promise<{ client: IApiClient; plaintextSecret: string }> {
     const apiKey = `sm_live_${crypto.randomBytes(16).toString("hex")}`;
     const plaintextSecret = `sm_sec_${crypto.randomBytes(32).toString("base64url")}`;
     // Encrypt secret using KMS/GCM
     const encryptedSecret = await apiKeyEncryption.encrypt(plaintextSecret);
-    const clientDoc = await ApiClientDao.createApiClient({
-      name,
+    const clientData: Partial<IApiClient> = {
+      name: options.name,
       apiKey,
       currentSecret: encryptedSecret,
       currentSecretVersion: 1,
-      allowedDomains,
-      allowRecording,
+      allowedDomains: options.allowedDomains ?? [],
+      allowRecording: options.allowRecording ?? false,
+      allowTranscription: options.allowTranscription ?? false,
       status: "active",
       revoked: false,
-      createdBy: creator?.id,
-      createdByName: creator?.name,
-      createdByAvatarUrl: creator?.avatarUrl,
-    });
+      createdBy: options.creator?.id,
+      createdByName: options.creator?.name,
+      createdByAvatarUrl: options.creator?.avatarUrl,
+    };
+    if (options.rateLimit !== undefined) clientData.rateLimit = options.rateLimit;
+    if (options.burstLimit !== undefined) clientData.burstLimit = options.burstLimit;
+    if (options.dailyLimit !== undefined) clientData.dailyLimit = options.dailyLimit;
+    const clientDoc = await ApiClientDao.createApiClient(clientData);
     return {
       client: clientDoc,
       plaintextSecret,

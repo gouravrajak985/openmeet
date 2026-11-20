@@ -18,7 +18,9 @@ export PRIVATE_SUBNET_1_CIDR="10.0.10.0/24"
 export PRIVATE_SUBNET_2_CIDR="10.0.11.0/24"
 
 # Instance types
-export SFU_INSTANCE_TYPE="m6i.8xlarge"
+# c6i.2xlarge (8 vCPU, 16 GB, 3.1 Gbps baseline, $0.34/h): load-tested with relay at
+# 550 students per node, ~23% CPU, ~0.8 Gbit/s out, 0% screen loss. Was m6i.8xlarge ($1.616/h).
+export SFU_INSTANCE_TYPE="c6i.2xlarge"
 export INGRESS_INSTANCE_TYPE="m6i.2xlarge"
 export EGRESS_INSTANCE_TYPE="m6i.2xlarge"
 
@@ -36,8 +38,9 @@ export SFU_MAX=50
 export SFU_RELAY_ENABLED=true
 export SFU_RELAY_PORT=7890
 export SFU_RELAY_MAX_PER_NODE=500
-export INGRESS_MIN=1
-export INGRESS_MAX=5
+# Ingress (RTMP/WHIP) is not used by the app for now: no servers. Set back to 1/5 to re-enable.
+export INGRESS_MIN=0
+export INGRESS_MAX=0
 export EGRESS_MIN=1
 export EGRESS_MAX=5
 

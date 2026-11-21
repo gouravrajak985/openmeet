@@ -18,26 +18,37 @@ export PRIVATE_SUBNET_1_CIDR="10.0.10.0/24"
 export PRIVATE_SUBNET_2_CIDR="10.0.11.0/24"
 
 # Instance types
-# c6i.2xlarge (8 vCPU, 16 GB, 3.1 Gbps baseline, $0.34/h): load-tested with relay at
-# 550 students per node, ~23% CPU, ~0.8 Gbit/s out, 0% screen loss. Was m6i.8xlarge ($1.616/h).
-export SFU_INSTANCE_TYPE="c6i.2xlarge"
+# c6i.large (2 vCPU, 4 GB, 0.78 Gbps baseline, ~$0.085/h): load-tested with node-load
+# routing (sherymeet-sfu 57d6f406): a 1,000-viewer webinar with 3 students on camera
+# runs on 6 nodes at 50-59% CPU, and on 5 at ~70% after losing one. Was 2x c6i.2xlarge.
+export SFU_INSTANCE_TYPE="c6i.large"
 export INGRESS_INSTANCE_TYPE="m6i.2xlarge"
 export EGRESS_INSTANCE_TYPE="m6i.2xlarge"
 
 # Scaling
 # SFU_MIN=2 ensures multi-node PSRPC via Redis (single-node local bus has streaming issues)
+# 2 x c6i.large: about 440 viewers of a webinar with students on camera (~220 per node
+# at 60% CPU), more for lighter rooms (up to 300 per node). No autoscaling policy: raise
+# SFU_MIN before bigger events (a 1,000-viewer webinar needs 6).
 export SFU_MIN=2
 export SFU_MAX=50
 
-# Cascading SFU (relay): a class fills one SFU node up to this many students,
-# then new students go to the next node; the host's media is relayed between
+# Cascading SFU (relay): rooms span nodes; the host's media is relayed between
 # nodes once (UDP SFU_RELAY_PORT, open only between SFU nodes).
-# Load test (c6i.2xlarge): 550 per node at ~23% CPU, 0% screen loss.
+# Placement: each node gets a load score, the highest of
+#   participants (all rooms) / SFU_RELAY_MAX_PER_NODE, CPU / SFU_CPU_LOAD_LIMIT,
+#   bytes/s / SFU_LIMIT_BYTES_PER_SEC.
+# A room stays on its nodes below 0.8, then goes to the least loaded node; at 1 a
+# node takes no new participants. Counts are in Redis (relay:nodeload), updated on
+# every join and leave.
 # After changing: update-sfu-config, then a rolling refresh OUTSIDE class hours
 # (old and new nodes must not share a live class while relay is being switched on).
 export SFU_RELAY_ENABLED=true
 export SFU_RELAY_PORT=7890
-export SFU_RELAY_MAX_PER_NODE=500
+export SFU_RELAY_MAX_PER_NODE=300
+export SFU_CPU_LOAD_LIMIT=0.6
+# safety net under the c6i.large's 0.78 Gbit/s baseline (80 MB/s = 640 Mbit/s)
+export SFU_LIMIT_BYTES_PER_SEC=80000000
 # Ingress (RTMP/WHIP) is not used by the app for now: no servers. Set back to 1/5 to re-enable.
 export INGRESS_MIN=0
 export INGRESS_MAX=0

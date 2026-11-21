@@ -394,7 +394,12 @@ turn:
 relay:
   enabled: ${SFU_RELAY_ENABLED:-false}
   port: ${SFU_RELAY_PORT:-7890}
-  max_participants_per_node: ${SFU_RELAY_MAX_PER_NODE:-500}
+  max_participants_per_node: ${SFU_RELAY_MAX_PER_NODE:-300}
+limit:
+  bytes_per_sec: ${SFU_LIMIT_BYTES_PER_SEC:-80000000}
+node_selector:
+  kind: cpuload
+  cpu_load_limit: ${SFU_CPU_LOAD_LIMIT:-0.6}
 ${WEBHOOK_YAML}logging:
   level: info
 EOFCONFIG

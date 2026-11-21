@@ -20,11 +20,20 @@ import {
   canParticipantUseMicrophone,
   canParticipantUseCamera,
 } from "@/components/meet/participant-permissions";
+import { rejoinRoom, shouldRejoin } from "./rejoin";
 
 interface UseRoomConnectionOptions {
   serverUrl: string;
   token: string;
+  /**
+   * Fresh join token for an automatic rejoin after a lost connection. Resolves
+   * to null when the meeting is no longer active; throws to retry. Without it
+   * a lost connection goes straight to the exit screen.
+   */
+  getFreshToken?: () => Promise<string | null>;
 }
+
+const REJOIN_TOAST_ID = "room-rejoin";
 
 export function exitReasonFor(reason?: DisconnectReason): MeetingExitReason {
   switch (reason) {
@@ -40,7 +49,12 @@ export function exitReasonFor(reason?: DisconnectReason): MeetingExitReason {
   }
 }
 
-export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions) {
+export function useRoomConnection({ serverUrl, token, getFreshToken }: UseRoomConnectionOptions) {
+  // latest callback without reconnecting the room when it changes
+  const getFreshTokenRef = useRef(getFreshToken);
+  useEffect(() => {
+    getFreshTokenRef.current = getFreshToken;
+  }, [getFreshToken]);
   const [room, setRoom] = useState<Room | null>(null);
   const {
     setConnectionStatus,
@@ -106,16 +120,51 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
     // Exit screens apply only to a session that actually connected; a failed
     // first connect keeps its own error handling.
     let connectedOnce = false;
+    let rejoining = false;
+    const abort = new AbortController();
     const handleConnected = () => {
       connectedOnce = true;
       setConnectionStatus(false, true, null);
-      toast.success("Successfully connected to meeting");
+      if (!rejoining) toast.success("Successfully connected to meeting");
     };
-    const handleDisconnected = (reason?: DisconnectReason) => {
+    const showExit = (reason: MeetingExitReason) => {
       // Record why before flipping the connection flag, so the page shows the
       // matching exit screen instead of falling back to the pre-join screen.
-      if (connectedOnce) useMeetingStore.getState().setExitReason(exitReasonFor(reason));
+      useMeetingStore.getState().setExitReason(reason);
       setConnectionStatus(false, false, null);
+    };
+    // Lost connection (e.g. the SFU node died): keep the meeting on screen and
+    // rejoin through the load balancer with a fresh token.
+    const startRejoin = async () => {
+      const getToken = getFreshTokenRef.current;
+      if (!getToken) return showExit("lost");
+      rejoining = true;
+      setConnectionStatus(true, true, null);
+      toast.loading("Connection lost. Rejoining the meeting...", {
+        id: REJOIN_TOAST_ID,
+        duration: Infinity,
+      });
+      const result = await rejoinRoom({ room: r, url: serverUrl, getToken, signal: abort.signal });
+      rejoining = false;
+      if (result === "aborted") return toast.dismiss(REJOIN_TOAST_ID);
+      if (result === "rejoined") {
+        toast.success("Rejoined the meeting", { id: REJOIN_TOAST_ID, duration: 4000 });
+        setConnectionStatus(false, true, null);
+        await publishLocalMedia(r, true);
+        return;
+      }
+      toast.dismiss(REJOIN_TOAST_ID);
+      showExit(result === "ended" ? "ended" : "lost");
+    };
+    const handleDisconnected = (reason?: DisconnectReason) => {
+      if (!connectedOnce) return setConnectionStatus(false, false, null);
+      if (!rejoining && !abort.signal.aborted && shouldRejoin(reason)) {
+        void startRejoin();
+        return;
+      }
+      // a failed attempt inside the rejoin loop also ends in Disconnected
+      if (rejoining) return;
+      showExit(exitReasonFor(reason));
     };
     const handleReconnecting = () => {
       setConnectionStatus(true, true, null);
@@ -129,131 +178,138 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
     r.on(RoomEvent.Disconnected, handleDisconnected);
     r.on(RoomEvent.Reconnecting, handleReconnecting);
     r.on(RoomEvent.Reconnected, handleReconnected);
-    async function connect() {
-      try {
-        await r.connect(serverUrl, token);
-        setRoom(r);
-        connectingRef.current = false;
-        // Check if the local participant has permission to use the microphone and camera
-        const canUseMicrophone = canParticipantUseMicrophone(r.localParticipant);
-        const canUseCamera = canParticipantUseCamera(r.localParticipant);
-        if ((!canUseCamera && videoEnabled) || (!canUseMicrophone && audioEnabled)) {
-          toast.info("Some media controls need host permission in this meeting.");
+    // Turn on the mic and camera the user chose (on the first join, and again
+    // after an automatic rejoin, whose new session starts with no tracks).
+    async function publishLocalMedia(r: Room, isRejoin = false) {
+      const { videoEnabled, audioEnabled, videoDeviceId, audioDeviceId } =
+        useMeetingStore.getState();
+      // Check if the local participant has permission to use the microphone and camera
+      const canUseMicrophone = canParticipantUseMicrophone(r.localParticipant);
+      const canUseCamera = canParticipantUseCamera(r.localParticipant);
+      if (!isRejoin && ((!canUseCamera && videoEnabled) || (!canUseMicrophone && audioEnabled))) {
+        toast.info("Some media controls need host permission in this meeting.");
+      }
+      if (!canUseMicrophone) setAudioEnabled(false);
+      if (!canUseCamera) setVideoEnabled(false);
+      if (!canUseMicrophone && !canUseCamera) return;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const isMediaSupported = typeof navigator !== "undefined" && !!navigator.mediaDevices;
+      if (!isMediaSupported && (videoEnabled || audioEnabled)) {
+        toast.warning(
+          "Camera/Microphone access is not supported on unsecure HTTP connections. Please use HTTPS or localhost.",
+        );
+      }
+      // Attempt to enable the camera if allowed and supported
+      if (videoEnabled && canUseCamera && isMediaSupported) {
+        let success = false;
+        // Try to enable the camera with the preferred device ID first
+        try {
+          await r.localParticipant.setCameraEnabled(true, {
+            deviceId: videoDeviceId ? { exact: videoDeviceId } : undefined,
+            resolution: VideoPresets.h720.resolution,
+          });
+          success = true;
+        } catch {
+          // First attempt failed, try fallback
         }
-        if (!canUseMicrophone) setAudioEnabled(false);
-        if (!canUseCamera) setVideoEnabled(false);
-        if (!canUseMicrophone && !canUseCamera) return;
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        const isMediaSupported = typeof navigator !== "undefined" && !!navigator.mediaDevices;
-        if (!isMediaSupported && (videoEnabled || audioEnabled)) {
-          toast.warning(
-            "Camera/Microphone access is not supported on unsecure HTTP connections. Please use HTTPS or localhost.",
-          );
-        }
-        // Attempt to enable the camera if allowed and supported
-        if (videoEnabled && canUseCamera && isMediaSupported) {
-          let success = false;
-          // Try to enable the camera with the preferred device ID first
+        // If the initial attempt to enable the camera failed, try to find a fallback camera
+        if (!success) {
           try {
-            await r.localParticipant.setCameraEnabled(true, {
-              deviceId: videoDeviceId ? { exact: videoDeviceId } : undefined,
-              resolution: VideoPresets.h720.resolution,
-            });
-            success = true;
-          } catch {
-            // First attempt failed, try fallback
-          }
-          // If the initial attempt to enable the camera failed, try to find a fallback camera
-          if (!success) {
-            try {
-              const vDevices = await Room.getLocalDevices("videoinput");
-              const otherCameras = vDevices.filter(
-                (d) => d.deviceId !== videoDeviceId && d.deviceId !== "",
-              );
-              if (otherCameras.length > 0) {
-                await r.localParticipant.setCameraEnabled(true, {
-                  deviceId: { exact: otherCameras[0].deviceId },
-                  resolution: VideoPresets.h720.resolution,
-                });
-                setVideoDeviceId(otherCameras[0].deviceId);
-                success = true;
-                toast.info("Selected camera was busy. Switched to fallback camera.", {
-                  id: "room-cam-fallback",
-                });
-              }
-            } catch {
-              // Fallback failed
-            }
-          }
-          // If all attempts to enable the camera failed, notify the user
-          if (!success) {
-            try {
-              await new Promise((resolve) => setTimeout(resolve, 600));
+            const vDevices = await Room.getLocalDevices("videoinput");
+            const otherCameras = vDevices.filter(
+              (d) => d.deviceId !== videoDeviceId && d.deviceId !== "",
+            );
+            if (otherCameras.length > 0) {
               await r.localParticipant.setCameraEnabled(true, {
-                deviceId: videoDeviceId || undefined,
+                deviceId: { exact: otherCameras[0].deviceId },
                 resolution: VideoPresets.h720.resolution,
               });
-            } catch {
-              toast.error(
-                "Failed to enable camera. Please make sure your camera is not in use by another app.",
-              );
+              setVideoDeviceId(otherCameras[0].deviceId);
+              success = true;
+              toast.info("Selected camera was busy. Switched to fallback camera.", {
+                id: "room-cam-fallback",
+              });
             }
+          } catch {
+            // Fallback failed
           }
         }
-        // Attempt to enable the microphone if allowed and supported
-        if (audioEnabled && canUseMicrophone && isMediaSupported) {
-          let success = false;
-          // Try to enable the microphone with the preferred device ID first
+        // If all attempts to enable the camera failed, notify the user
+        if (!success) {
           try {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            await r.localParticipant.setCameraEnabled(true, {
+              deviceId: videoDeviceId || undefined,
+              resolution: VideoPresets.h720.resolution,
+            });
+          } catch {
+            toast.error(
+              "Failed to enable camera. Please make sure your camera is not in use by another app.",
+            );
+          }
+        }
+      }
+      // Attempt to enable the microphone if allowed and supported
+      if (audioEnabled && canUseMicrophone && isMediaSupported) {
+        let success = false;
+        // Try to enable the microphone with the preferred device ID first
+        try {
+          await r.localParticipant.setMicrophoneEnabled(true, {
+            deviceId: audioDeviceId || undefined,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          });
+          success = true;
+        } catch {
+          // First attempt failed, try fallback
+        }
+        // If the initial attempt to enable the microphone failed, try to find a fallback microphone
+        if (!success) {
+          try {
+            const aDevices = await Room.getLocalDevices("audioinput");
+            const otherMics = aDevices.filter(
+              (d) => d.deviceId !== audioDeviceId && d.deviceId !== "",
+            );
+            if (otherMics.length > 0) {
+              await r.localParticipant.setMicrophoneEnabled(true, {
+                deviceId: otherMics[0].deviceId,
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              });
+              setAudioDeviceId(otherMics[0].deviceId);
+              success = true;
+              toast.info("Selected microphone was busy. Switched to fallback microphone.", {
+                id: "room-mic-fallback",
+              });
+            }
+          } catch {
+            // Fallback failed
+          }
+        }
+        // If all attempts to enable the microphone failed, notify the user
+        if (!success) {
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 600));
             await r.localParticipant.setMicrophoneEnabled(true, {
               deviceId: audioDeviceId || undefined,
               echoCancellation: true,
               noiseSuppression: true,
               autoGainControl: true,
             });
-            success = true;
           } catch {
-            // First attempt failed, try fallback
-          }
-          // If the initial attempt to enable the microphone failed, try to find a fallback microphone
-          if (!success) {
-            try {
-              const aDevices = await Room.getLocalDevices("audioinput");
-              const otherMics = aDevices.filter(
-                (d) => d.deviceId !== audioDeviceId && d.deviceId !== "",
-              );
-              if (otherMics.length > 0) {
-                await r.localParticipant.setMicrophoneEnabled(true, {
-                  deviceId: otherMics[0].deviceId,
-                  echoCancellation: true,
-                  noiseSuppression: true,
-                  autoGainControl: true,
-                });
-                setAudioDeviceId(otherMics[0].deviceId);
-                success = true;
-                toast.info("Selected microphone was busy. Switched to fallback microphone.", {
-                  id: "room-mic-fallback",
-                });
-              }
-            } catch {
-              // Fallback failed
-            }
-          }
-          // If all attempts to enable the microphone failed, notify the user
-          if (!success) {
-            try {
-              await new Promise((resolve) => setTimeout(resolve, 600));
-              await r.localParticipant.setMicrophoneEnabled(true, {
-                deviceId: audioDeviceId || undefined,
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true,
-              });
-            } catch {
-              toast.error("Failed to enable microphone.");
-            }
+            toast.error("Failed to enable microphone.");
           }
         }
+      }
+    }
+    async function connect() {
+      try {
+        await r.connect(serverUrl, token);
+        setRoom(r);
+        connectingRef.current = false;
+        await publishLocalMedia(r);
       } catch (unknownErr) {
         const err = toAppError(unknownErr);
         const errMsg = err.message || "Connection failed";
@@ -273,6 +329,7 @@ export function useRoomConnection({ serverUrl, token }: UseRoomConnectionOptions
     }
     connect();
     return () => {
+      abort.abort(); // stop a rejoin in progress
       r.off(RoomEvent.Connected, handleConnected);
       r.off(RoomEvent.Disconnected, handleDisconnected);
       r.off(RoomEvent.Reconnecting, handleReconnecting);

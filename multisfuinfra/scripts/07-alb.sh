@@ -86,7 +86,8 @@ else
         --port 7880 \
         --vpc-id "$VPC_ID" \
         --health-check-path "/" \
-        --health-check-interval-seconds 30 \
+        --health-check-interval-seconds 10 \
+        --unhealthy-threshold-count 2 \
         --target-type instance \
         --query 'TargetGroups[0].TargetGroupArn' \
         --output text)

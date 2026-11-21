@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from "react";
-import { Room, RoomEvent, LocalTrackPublication, Track } from "livekit-client";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { Room, RoomEvent, LocalTrackPublication, Track, ConnectionState } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
 import { toAppError } from "@/types/error-types";
@@ -77,7 +77,10 @@ export function useScreenShare(room: Room | null) {
     }
   }, [isScreenSharing, startScreenShare, stopScreenShare]);
 
-  // Handle when screen sharing ends from browser control (e.g. Chrome's "Stop sharing" button)
+  // Handle when screen sharing ends from browser control (e.g. Chrome's "Stop sharing" button),
+  // or because the connection was lost. After an automatic rejoin the browser needs a click
+  // to capture the screen again, so offer a button for it.
+  const interruptedRef = useRef(false);
   useEffect(() => {
     if (!room) return;
 
@@ -85,16 +88,33 @@ export function useScreenShare(room: Room | null) {
       if (publication.trackName === "screen_share" || publication.source === "screen_share") {
         setScreenSharePublication(null);
         toggleScreenShare(false);
-        toast.info("Screen sharing stopped from browser");
+        // A lost connection unpublishes every track and then emits Disconnected
+        // in the same call, so the room state tells the two cases apart here.
+        setTimeout(() => {
+          if (room.state !== ConnectionState.Connected) interruptedRef.current = true;
+          else toast.info("Screen sharing stopped from browser");
+        }, 0);
       }
+    };
+    const handleConnected = () => {
+      if (!interruptedRef.current) return;
+      interruptedRef.current = false;
+      if (!canParticipantShareScreen(room.localParticipant)) return;
+      toast.info("Your screen share stopped when the connection dropped.", {
+        id: "screen-share-resume",
+        duration: Infinity,
+        action: { label: "Share screen again", onClick: () => void startScreenShare() },
+      });
     };
 
     room.localParticipant.on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+    room.on(RoomEvent.Connected, handleConnected);
 
     return () => {
       room.localParticipant.off(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
+      room.off(RoomEvent.Connected, handleConnected);
     };
-  }, [room, toggleScreenShare]);
+  }, [room, toggleScreenShare, startScreenShare]);
 
   return {
     isScreenSharing,

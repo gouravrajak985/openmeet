@@ -761,10 +761,25 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       toast.error("Could not verify meeting access. Please try again.");
     }
   }, [activeToken, roomId, setConnectionStatus, setMeetingInfo]);
+  // Fresh LiveKit token for an automatic rejoin after a lost connection (the
+  // join token may be near its expiry in a long class). null = meeting ended.
+  const activeTokenRef = useRef(activeToken);
+  useEffect(() => {
+    activeTokenRef.current = activeToken;
+  }, [activeToken]);
+  const getFreshToken = useCallback(async () => {
+    const { token, password } = verifyParamsRef.current;
+    const result = await verifyMeetingToken({ roomId, token, password });
+    if (!result.success) throw new Error(result.message || "Could not verify meeting access");
+    if (result.data?.meetStatus === StatusType.Ended) return null;
+    if (result.data?.meetStatus !== StatusType.Active) throw new Error("Meeting is not active");
+    return result.data.token || activeTokenRef.current;
+  }, [roomId]);
   // Establish the room connection using the server URL and the active token if the user has entered.
   const room = useRoomConnection({
     serverUrl,
     token: hasEntered ? activeToken : "",
+    getFreshToken,
   });
   // Keep a reference to the room connection for use in other hooks and callbacks.
   useEffect(() => {

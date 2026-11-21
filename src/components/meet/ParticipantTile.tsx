@@ -329,11 +329,20 @@ function ParticipantTile({
 
   // When the camera turns off, reset the live flag so the next enable waits
   // for real frames again instead of unhiding a stale grey element.
+  // A remote camera turning back on is the same track on an element that is
+  // already playing, so "loadeddata"/"playing" never fire again: show the
+  // video as soon as the element has frames, or it would stay hidden forever.
+  // (Local unmute restarts the camera with a new track, which does fire them.)
   useEffect(() => {
-    if (!videoMuted) return;
-    const raf = requestAnimationFrame(() => setIsVideoLive(false));
+    const raf = requestAnimationFrame(() => {
+      if (videoMuted) {
+        setIsVideoLive(false);
+      } else if (!isLocal && (videoRef.current?.readyState ?? 0) >= 2) {
+        setIsVideoLive(true);
+      }
+    });
     return () => cancelAnimationFrame(raf);
-  }, [videoMuted]);
+  }, [videoMuted, isLocal]);
 
   // Signal indicator helper
   const renderConnectionQuality = () => {

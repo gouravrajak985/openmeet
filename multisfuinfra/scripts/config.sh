@@ -49,6 +49,10 @@ export SFU_RELAY_MAX_PER_NODE=300
 export SFU_CPU_LOAD_LIMIT=0.6
 # safety net under the c6i.large's 0.78 Gbit/s baseline (80 MB/s = 640 Mbit/s)
 export SFU_LIMIT_BYTES_PER_SEC=80000000
+# ALB health check of the SFU target group: a dead node is taken out after
+# interval x count (~20 s); the app's auto-rejoin then lands on a live node.
+export SFU_HEALTH_INTERVAL=10
+export SFU_UNHEALTHY_COUNT=2
 # Ingress (RTMP/WHIP) is not used by the app for now: no servers. Set back to 1/5 to re-enable.
 export INGRESS_MIN=0
 export INGRESS_MAX=0

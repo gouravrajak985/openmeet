@@ -198,16 +198,17 @@ ensure_ec2_role() {
     fi
 }
 
-# ensure_tg <name> <port> <health-path> <health-port|traffic-port>
+# ensure_tg <name> <port> <health-path> <health-port|traffic-port> [interval-s] [unhealthy-count]
 # Creates or verifies an HTTP instance target group in $VPC_ID. Sets ENSURED_TG_ARN.
 ensure_tg() {
-    local name="$1" port="$2" hpath="$3" hport="$4" arn info
+    local name="$1" port="$2" hpath="$3" hport="$4" interval="${5:-30}" unhealthy="${6:-2}" arn info
     arn=$(find_tg "$name")
     if [ -z "$arn" ]; then
         arn=$(aws elbv2 create-target-group --region "$AWS_REGION" \
             --name "$name" --protocol HTTP --port "$port" --vpc-id "$VPC_ID" \
             --health-check-path "$hpath" --health-check-port "$hport" \
-            --health-check-interval-seconds 30 --target-type instance \
+            --health-check-interval-seconds "$interval" --health-check-timeout-seconds 5 \
+            --unhealthy-threshold-count "$unhealthy" --target-type instance \
             --query 'TargetGroups[0].TargetGroupArn' --output text)
         print_ok "Target Group created: $name"
     else
@@ -220,7 +221,8 @@ ensure_tg() {
         fi
         aws elbv2 modify-target-group --region "$AWS_REGION" --target-group-arn "$arn" \
             --health-check-protocol HTTP --health-check-path "$hpath" --health-check-port "$hport" \
-            --health-check-interval-seconds 30 >/dev/null
+            --health-check-interval-seconds "$interval" --health-check-timeout-seconds 5 \
+            --unhealthy-threshold-count "$unhealthy" >/dev/null
         print_ok "Target Group exists: $name (VPC/port verified, health check ensured)"
     fi
     ENSURED_TG_ARN="$arn"
@@ -2095,7 +2097,8 @@ do_setup_alb() {
     echo -e "    ${GRAY}DNS: $ALB_DNS${NC}"
 
     print_step 3 8 "SFU Target Group (port 7880)"
-    ensure_tg "$SFU_TG_NAME" 7880 "/" traffic-port
+    # a dead SFU leaves the ALB after ~20 s, so clients' rejoin reaches a live node
+    ensure_tg "$SFU_TG_NAME" 7880 "/" traffic-port "${SFU_HEALTH_INTERVAL:-10}" "${SFU_UNHEALTHY_COUNT:-2}"
     SFU_TG_ARN="$ENSURED_TG_ARN"
     # Stickiness for WebSocket (idempotent)
     aws elbv2 modify-target-group-attributes \

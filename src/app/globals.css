@@ -640,13 +640,14 @@
 /* ============================================================
    Meeting room controls - height responsive
    ============================================================ */
+/* Short screens (phones in landscape): smaller toolbar, but every button stays a 32px+ tap target. */
 @media (max-height: 500px) {
   .control-btn {
     padding: 0.5rem !important;
   }
   .control-btn svg {
-    width: 0.875rem !important;
-    height: 0.875rem !important;
+    width: 1rem !important;
+    height: 1rem !important;
   }
   .screenshare-controls {
     padding: 0.375rem 0.5rem !important;
@@ -666,11 +667,11 @@
 
 @media (max-height: 400px) {
   .control-btn {
-    padding: 0.375rem !important;
+    padding: 0.5rem !important;
   }
   .control-btn svg {
-    width: 0.75rem !important;
-    height: 0.75rem !important;
+    width: 1rem !important;
+    height: 1rem !important;
   }
   .screenshare-controls {
     padding: 0.25rem 0.375rem !important;
@@ -772,6 +773,7 @@
 
   --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --animate-fade-in: fadeIn 0.3s var(--ease-soft) forwards;
+  --animate-fade-out: fadeOut 0.24s var(--ease-soft) forwards;
   --animate-scale-in: scaleIn 0.2s var(--ease-spring) forwards;
   --animate-screen-in: screenIn 0.4s var(--ease-spring) forwards;
   --animate-pop-in: popIn 0.28s var(--ease-spring) forwards;
@@ -871,6 +873,15 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -975,12 +986,14 @@ body {
     box-shadow 0.25s var(--ease-soft);
 }
 
-.control-btn:hover {
-  transform: translateY(-2px) scale(1.05);
+/* Meet-style: no hopping on hover, a quick tactile press, and no tap flash on touch. */
+.control-btn {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .control-btn:active {
-  transform: translateY(0) scale(0.92);
+  transform: scale(0.94);
   transition-duration: 0.08s;
 }
 

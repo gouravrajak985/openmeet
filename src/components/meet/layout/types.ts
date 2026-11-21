@@ -22,12 +22,16 @@ export interface LayoutScreenShare {
 
 export interface LayoutItem {
   id: string; // ID of the tile (participant ID or screen share ID)
-  type: "video" | "screen";
+  // "overflow" is the "+N others" tile shown when a strip or grid can't fit everyone.
+  type: "video" | "screen" | "overflow";
   x: number; // Left offset in pixels
   y: number; // Top offset in pixels
   width: number; // Width in pixels
   height: number; // Height in pixels
   zIndex: number;
+  /** Overflow tiles only: how many people are hidden, and a few of them for the avatar stack. */
+  hiddenCount?: number;
+  hiddenIds?: string[];
 }
 
 export interface LayoutEngineParams {
@@ -38,6 +42,10 @@ export interface LayoutEngineParams {
   viewportWidth: number;
   viewportHeight: number;
   mode: LayoutMode;
+}
+
+export interface LayoutResult {
+  items: LayoutItem[];
 }
 
 /** Webinars offer only these layouts; Presenter is their default. */

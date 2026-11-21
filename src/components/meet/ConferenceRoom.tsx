@@ -91,12 +91,14 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     /* States */
   }
   const [showLeaveModal, setShowLeaveModal] = useState(false);
-  const [showViewerNotice, setShowViewerNotice] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
   const [isRecordingLoading, setIsRecordingLoading] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Compact view mode based on viewport dimensions (width < 750 OR height < 550)
   const [isCompactView, setIsCompactView] = useState(false);
+  // Side panels sit beside the stage on wide screens, slide over the stage as a drawer on
+  // tablets (keeping the header and toolbar usable), and take the whole screen on phones.
+  const [panelMode, setPanelMode] = useState<"inline" | "drawer" | "full">("inline");
 
   // Track viewport dimensions for compact mode
   useEffect(() => {
@@ -106,6 +108,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
       // Compact mode if width < 750 OR height < 550
       const shouldBeCompact = width < 750 || height < 550;
       setIsCompactView(shouldBeCompact);
+      setPanelMode(width < 640 ? "full" : width < 1024 ? "drawer" : "inline");
       // Close menu when switching out of compact view
       if (!shouldBeCompact) setMobileMenuOpen(false);
     };
@@ -139,12 +142,6 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
     const timer = setTimeout(() => setRenderedSidebar(null), 240);
     return () => clearTimeout(timer);
   }, [activeSidebar, renderedSidebar]);
-  // Auto-hide viewer notice after 5 seconds
-  useEffect(() => {
-    if (!showViewerNotice) return;
-    const timer = setTimeout(() => setShowViewerNotice(false), 5000);
-    return () => clearTimeout(timer);
-  }, [showViewerNotice]);
 
   // Check recording status on mount (hosts and co-hosts)
   useEffect(() => {
@@ -206,6 +203,22 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   const canUseCamera = canParticipantUseCamera(room.localParticipant);
   const canShareScreen = canParticipantShareScreen(room.localParticipant);
   const isWebinar = meetDetails?.type === "webinar";
+  // Everyone in a meeting can see who's there (read-only unless host/co-host);
+  // webinar audiences stay private.
+  const canSeePeople = isAdmin || !isWebinar;
+  const isViewOnly = !canUseMicrophone && !canUseCamera && !canShareScreen;
+  // Webinar attendees can't publish at all, so their toolbar drops the media buttons entirely.
+  const hideMediaControls = isWebinar && isViewOnly;
+
+  // Shown once as a toast so it never covers the stage.
+  useEffect(() => {
+    if (!isViewOnly) return;
+    toast.info("You're attending as a viewer", {
+      id: "viewer-notice",
+      description: "Microphone, camera and screen share need host permission.",
+      duration: 6000,
+    });
+  }, [isViewOnly]);
   const noPublishReason = isWebinar
     ? "Not allowed without host permission in this webinar"
     : "Not allowed without host permission";
@@ -261,7 +274,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col justify-between bg-md-surface text-md-on-surface overflow-hidden relative font-sans animate-screen-in">
+    <div className="h-dvh w-full flex flex-col justify-between bg-md-surface text-md-on-surface overflow-hidden relative font-sans animate-screen-in">
       {remoteAudio}
       <AudioPlaybackPrompt room={room} />
       <ReactionOverlay reactions={reactions} />
@@ -298,7 +311,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
           {/* Desktop/Large view: Show all buttons */}
           <div className={`${isCompactView ? "hidden" : "flex"} items-center gap-2`}>
             {/* Participants Sidebar Toggle */}
-            {isAdmin && (
+            {canSeePeople && (
               <button
                 onClick={() => toggleSidebar("participants")}
                 className={`control-btn p-3.5 rounded-full border relative ${
@@ -384,7 +397,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
             </div>
             {/* Menu Items */}
             <div className="p-2">
-              {isAdmin && (
+              {canSeePeople && (
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
@@ -436,24 +449,32 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
             remoteParticipants={stageParticipants}
             activeSpeaker={activeSpeaker}
             emptyMessage={isWebinar ? "Waiting for the host to start presenting" : undefined}
+            onOverflowClick={canSeePeople ? () => toggleSidebar("participants") : undefined}
           />
           {/* Real-time Captions Overlay */}
           <CaptionOverlay room={room} />
         </div>
         {/* Sidebar panel - inline on large screens, overlay on compact view */}
-        {renderedSidebar && (renderedSidebar !== "participants" || isAdmin) && (
+        {renderedSidebar && (renderedSidebar !== "participants" || canSeePeople) && (
           <>
-            {/* Overlay backdrop for compact view */}
-            {isCompactView && (
+            {/* Backdrop when the panel floats over the stage. On tablets it only dims the
+                stage, so the header and toolbar stay visible and usable. */}
+            {panelMode !== "inline" && (
               <div
-                className="fixed inset-0 bg-black/50 z-40"
+                className={`${panelMode === "full" ? "fixed" : "absolute rounded-3xl"} inset-0 bg-black/50 z-40 ${isPanelClosing ? "animate-fade-out" : "animate-fade-in"}`}
                 onClick={() => toggleSidebar(renderedSidebar)}
               />
             )}
             <div
               key={renderedSidebar}
               className={`
-                ${isCompactView ? "fixed inset-0 z-50" : "h-full relative z-auto"}
+                ${
+                  panelMode === "full"
+                    ? "fixed inset-0 z-50"
+                    : panelMode === "drawer"
+                      ? "absolute top-0 right-0 bottom-0 z-50 max-w-[calc(100%-1rem)]"
+                      : "h-full relative z-auto"
+                }
                 ${isPanelClosing ? "panel-slide-out" : "panel-slide-in"}
               `}
             >
@@ -461,14 +482,14 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
                 <ChatPanel
                   room={room}
                   onClose={() => toggleSidebar("chat")}
-                  isFullScreen={isCompactView}
+                  isFullScreen={panelMode === "full"}
                 />
               )}
-              {renderedSidebar === "participants" && isAdmin && (
+              {renderedSidebar === "participants" && canSeePeople && (
                 <ParticipantsPanel
                   room={room}
                   onClose={() => toggleSidebar("participants")}
-                  isFullScreen={isCompactView}
+                  isFullScreen={panelMode === "full"}
                 />
               )}
               {renderedSidebar === "settings" && (
@@ -478,7 +499,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
                   isAdmin={isAdmin}
                   handleEndMeeting={handleEndMeeting}
                   setShowLeaveModal={setShowLeaveModal}
-                  isFullScreen={isCompactView}
+                  isFullScreen={panelMode === "full"}
                 />
               )}
             </div>
@@ -510,73 +531,83 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
           >
             <Hand className={`w-4 h-4 sm:w-5 sm:h-5 ${isHandRaised ? "animate-wave" : ""}`} />
           </button>
-          {/* Mute Mic */}
-          <button
-            onClick={toggleMicrophone}
-            disabled={!canUseMicrophone}
-            className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-30 disabled:pointer-events-none ${
-              audioEnabled
-                ? "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
-                : "bg-md-error-container border-md-error/40 text-md-on-error-container hover:bg-md-error-container/80"
-            }`}
-            title={canUseMicrophone ? (audioEnabled ? "Mute Mic" : "Unmute Mic") : noPublishReason}
-          >
-            {audioEnabled ? (
-              <Mic className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-            ) : (
-              <MicOff className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-            )}
-          </button>
-          {/* Mic Sound Bar Visualizer - hidden on mobile */}
-          <div className="hidden sm:block">
-            <MicVisualizer
-              isActive={audioEnabled}
-              mediaStreamTrack={
-                room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track
-                  ?.mediaStreamTrack
-              }
-            />
-          </div>
-          {/* Toggle Camera */}
-          <button
-            onClick={toggleCamera}
-            disabled={!canUseCamera}
-            className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-30 disabled:pointer-events-none ${
-              videoEnabled
-                ? "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
-                : "bg-md-error-container border-md-error/40 text-md-on-error-container hover:bg-md-error-container/80"
-            }`}
-            title={canUseCamera ? (videoEnabled ? "Stop Camera" : "Start Camera") : noPublishReason}
-          >
-            {videoEnabled ? (
-              <VideoIcon className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-            ) : (
-              <VideoOff className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-            )}
-          </button>
-          {/* Screen Share */}
-          <button
-            onClick={toggleScreenShare}
-            disabled={!canShareScreen}
-            className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-30 disabled:pointer-events-none ${
-              isScreenSharing
-                ? "bg-md-secondary-container text-md-on-secondary-container border-transparent"
-                : "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
-            }`}
-            title={
-              canShareScreen
-                ? isScreenSharing
-                  ? "Stop Screen Share"
-                  : "Share Screen"
-                : noPublishReason
-            }
-          >
-            {isScreenSharing ? (
-              <MonitorOff className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-            ) : (
-              <Monitor className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-            )}
-          </button>
+          {!hideMediaControls && (
+            <>
+              {/* Mute Mic */}
+              <button
+                onClick={toggleMicrophone}
+                disabled={!canUseMicrophone}
+                className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-30 disabled:pointer-events-none ${
+                  audioEnabled
+                    ? "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
+                    : "bg-md-error-container border-md-error/40 text-md-on-error-container hover:bg-md-error-container/80"
+                }`}
+                title={
+                  canUseMicrophone ? (audioEnabled ? "Mute Mic" : "Unmute Mic") : noPublishReason
+                }
+              >
+                {audioEnabled ? (
+                  <Mic className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
+                ) : (
+                  <MicOff className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
+                )}
+              </button>
+              {/* Mic Sound Bar Visualizer - hidden on mobile and when the mic isn't allowed */}
+              {canUseMicrophone && (
+                <div className="hidden md:block">
+                  <MicVisualizer
+                    isActive={audioEnabled}
+                    mediaStreamTrack={
+                      room.localParticipant.getTrackPublication(Track.Source.Microphone)?.track
+                        ?.mediaStreamTrack
+                    }
+                  />
+                </div>
+              )}
+              {/* Toggle Camera */}
+              <button
+                onClick={toggleCamera}
+                disabled={!canUseCamera}
+                className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-30 disabled:pointer-events-none ${
+                  videoEnabled
+                    ? "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
+                    : "bg-md-error-container border-md-error/40 text-md-on-error-container hover:bg-md-error-container/80"
+                }`}
+                title={
+                  canUseCamera ? (videoEnabled ? "Stop Camera" : "Start Camera") : noPublishReason
+                }
+              >
+                {videoEnabled ? (
+                  <VideoIcon className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
+                ) : (
+                  <VideoOff className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
+                )}
+              </button>
+              {/* Screen Share */}
+              <button
+                onClick={toggleScreenShare}
+                disabled={!canShareScreen}
+                className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-30 disabled:pointer-events-none ${
+                  isScreenSharing
+                    ? "bg-md-secondary-container text-md-on-secondary-container border-transparent"
+                    : "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
+                }`}
+                title={
+                  canShareScreen
+                    ? isScreenSharing
+                      ? "Stop Screen Share"
+                      : "Share Screen"
+                    : noPublishReason
+                }
+              >
+                {isScreenSharing ? (
+                  <MonitorOff className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
+                ) : (
+                  <Monitor className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
+                )}
+              </button>
+            </>
+          )}
           {/* Recording (hosts and co-hosts) */}
           {isAdmin && (
             <button
@@ -598,17 +629,6 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
           )}
         </div>
       </footer>
-
-      {/* Attendee notice: publishing is denied by the meeting token */}
-      {showViewerNotice && !canUseMicrophone && !canUseCamera && !canShareScreen && (
-        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full border border-md-outline-variant/60 text-[11px] text-md-on-surface-variant flex items-center gap-2 animate-fade-in-up">
-          <MicOff className="w-3.5 h-3.5 text-md-primary" />
-          <span>
-            You&apos;re attending as a viewer. Microphone, camera, and screen share need host
-            permission.
-          </span>
-        </div>
-      )}
 
       {/* Leave confirmation modal */}
       {showLeaveModal && (

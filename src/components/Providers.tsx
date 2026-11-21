@@ -9,6 +9,8 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <Toaster
         theme="dark"
         position="top-right"
+        // On phones toasts span the width; start them below the meeting header so they never cover its buttons.
+        mobileOffset={{ top: 64 }}
         richColors
         closeButton
         toastOptions={{

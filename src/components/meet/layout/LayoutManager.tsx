@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { getAvatarUrl } from "@/lib/avatar";
 import { Participant, RemoteParticipant } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { calculateLayout } from "./layoutEngine";
-import { LayoutParticipant, LayoutScreenShare, LayoutItem, effectiveLayoutMode } from "./types";
+import { LayoutParticipant, LayoutScreenShare, LayoutResult, effectiveLayoutMode } from "./types";
 import LayoutAnimator from "./LayoutAnimator";
 import ParticipantTile from "../ParticipantTile";
 import ScreenShareTile from "./ScreenShareTile";
@@ -14,6 +15,8 @@ interface LayoutManagerProps {
   updateKey?: number;
   /** Shown when there is nothing to stage (e.g. webinar with no presenter yet). */
   emptyMessage?: string;
+  /** Called when the "+N others" tile is clicked (e.g. to open the participants list). */
+  onOverflowClick?: () => void;
 }
 
 export const LayoutManager: React.FC<LayoutManagerProps> = ({
@@ -22,6 +25,7 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   activeSpeaker,
   updateKey,
   emptyMessage,
+  onOverflowClick,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -43,8 +47,11 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
 
     const observer = new ResizeObserver((entries) => {
       if (!entries || entries.length === 0) return;
-      const { width, height } = entries[0].contentRect;
-      setDimensions({ width, height });
+      const width = Math.floor(entries[0].contentRect.width);
+      const height = Math.floor(entries[0].contentRect.height);
+      setDimensions((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
     });
 
     observer.observe(el);
@@ -130,9 +137,9 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   }, [localParticipant, remoteParticipants, updateKey]);
 
   // 3. Compute layout coordinates
-  const layoutItems = useMemo<LayoutItem[]>(() => {
+  const layout = useMemo<LayoutResult>(() => {
     void updateKey;
-    if (dimensions.width === 0 || dimensions.height === 0) return [];
+    if (dimensions.width === 0 || dimensions.height === 0) return { items: [] };
 
     return calculateLayout({
       participants: mappedParticipants,
@@ -153,37 +160,20 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
     updateKey,
   ]);
 
-  // 4. Implement virtualization: Filter visible items and limit active video streams
+  // 4. Cap simultaneous camera decodes; tiles past the cap show their avatar instead.
   const virtualizedItems = useMemo(() => {
     let activeVideoCount = 0;
-    const maxActiveVideos = 25; // Performance limit for simultaneous video renderings
-
-    return layoutItems.map((item) => {
-      // Bounding box visibility check
-      const isVisible =
-        item.x + item.width > 0 &&
-        item.x < dimensions.width &&
-        item.y + item.height > 0 &&
-        item.y < dimensions.height;
-
-      let isVirtual = !isVisible;
-
-      // Limit concurrent camera feeds to prevent browser overload
-      if (item.type === "video") {
-        if (isVisible) {
-          activeVideoCount++;
-          if (activeVideoCount > maxActiveVideos) {
-            isVirtual = true; // Downgrade to placeholder/avatar-only
-          }
-        }
+    const maxActiveVideos = 25;
+    return layout.items.map((item) => {
+      let isVirtual = false;
+      // Your own preview is local (no decode cost), so it never counts against the cap.
+      if (item.type === "video" && item.id !== localParticipant?.identity) {
+        activeVideoCount++;
+        if (activeVideoCount > maxActiveVideos) isVirtual = true;
       }
-
-      return {
-        ...item,
-        isVirtual,
-      };
+      return { ...item, isVirtual };
     });
-  }, [layoutItems, dimensions]);
+  }, [layout.items, localParticipant]);
 
   // Map participant identities back to LiveKit objects for rendering
   const getParticipant = (identity: string): Participant | undefined => {
@@ -197,6 +187,34 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
       className="w-full h-full relative overflow-hidden bg-md-surface/40 rounded-3xl"
     >
       {virtualizedItems.map((item) => {
+        if (item.type === "overflow") {
+          const hidden = (item.hiddenIds || [])
+            .map(getParticipant)
+            .filter(Boolean) as Participant[];
+          return (
+            <LayoutAnimator key={item.id} layout={item}>
+              <button
+                type="button"
+                onClick={onOverflowClick}
+                disabled={!onOverflowClick}
+                className="w-full h-full rounded-2xl bg-md-surface-container border-2 border-md-outline-variant flex flex-col items-center justify-center gap-2 text-md-on-surface transition-colors enabled:hover:bg-md-surface-container-high enabled:cursor-pointer"
+                title={onOverflowClick ? "Show everyone" : undefined}
+              >
+                <span className="flex -space-x-3">
+                  {hidden.map((p) => (
+                    <img
+                      key={p.identity}
+                      src={getAvatarUrl(p.name, p.identity)}
+                      alt=""
+                      className="w-9 h-9 rounded-full ring-2 ring-md-surface-container"
+                    />
+                  ))}
+                </span>
+                <span className="text-sm font-medium">+{item.hiddenCount} more</span>
+              </button>
+            </LayoutAnimator>
+          );
+        }
         if (item.type === "screen") {
           // Render Screen Share Tile
           const share = mappedScreenShares.find((s) => s.id === item.id);

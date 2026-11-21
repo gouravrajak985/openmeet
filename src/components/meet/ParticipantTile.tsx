@@ -134,6 +134,11 @@ function ParticipantTile({
   const isMedium =
     !isCompact && ((tileWidth && tileWidth < 280) || (tileHeight && tileHeight < 200));
 
+  // Avatar scales with the tile so it never collides with the name and status badges.
+  const avatarSize = Math.round(
+    Math.max(24, Math.min(96, (tileHeight ?? 240) * 0.36, (tileWidth ?? 320) * 0.3)),
+  );
+
   const raisedHands = useMeetingStore((state) => state.raisedHands);
   const isHandRaised = raisedHands.includes(participant.identity);
 
@@ -370,13 +375,9 @@ function ParticipantTile({
           <img
             src={getAvatarUrl(participant.name, participant.identity)}
             alt={participant.name || participant.identity || "Participant"}
-            className={`${isCompact ? "w-8 h-8" : isMedium ? "w-12 h-12" : "w-20 h-20"} rounded-full`}
+            style={{ width: avatarSize, height: avatarSize }}
+            className="rounded-full transition-[width,height] duration-300"
           />
-          {isVirtual && !isCompact && (
-            <span className="text-[10px] text-md-on-surface-variant mt-2">
-              (Stream virtualized)
-            </span>
-          )}
           {!isVirtual && !videoMuted && isLocal && !isCompact && (
             <span className="mt-3 inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-md-on-surface-variant animate-fade-in">
               <span className="w-3 h-3 rounded-full border-2 border-md-primary/60 border-t-transparent animate-spin" />

@@ -49,9 +49,10 @@ export default function ParticipantsPanel({
     attendees: false,
   });
 
-  if (!isCoHostOrAbove(localParticipant)) return null;
-
   const isWebinar = meetDetails?.type === "webinar";
+  // Meetings show everyone the list (moderation stays host/co-host only); webinar audiences stay private.
+  if (isWebinar && !isCoHostOrAbove(localParticipant)) return null;
+
   const showRequests =
     isWebinar && meetDetails?.joinType === "registered" && isCoHostOrAbove(localParticipant);
 

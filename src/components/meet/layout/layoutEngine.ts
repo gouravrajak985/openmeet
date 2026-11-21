@@ -1,390 +1,367 @@
-import { LayoutItem, LayoutParticipant, LayoutEngineParams } from "./types";
+import { LayoutItem, LayoutParticipant, LayoutEngineParams, LayoutResult } from "./types";
+
+/** Space between tiles, in px. */
+export const TILE_GAP = 8;
+/** Upper bound for any tile grid or strip. */
+const MAX_TILES_PER_PAGE = 49;
+const SCREEN_ASPECT = 16 / 9;
+/** Most camera tiles the grid shows at once; past this the last tile becomes "+N more". */
+const GRID_MAX_TILES = 9;
+const GRID_MAX_TILES_PHONE = 6;
+
+type TileRef = { id: string; type: LayoutItem["type"] };
 
 /**
- * Priority sorting for layout elements:
- * 1. Screen Shares
- * 2. Active Speaker
- * 3. Pinned Users
- * 4. Hand Raised
- * 5. Camera Active
- * 6. Audio Only / Rest
+ * Stable priority order for tiles:
+ * 1. Pinned  2. Hand raised  3. Camera on  4. Remote before local  5. Name
+ * The active speaker is highlighted by the tile border rather than reordered,
+ * so the grid doesn't reshuffle every time someone talks.
  */
 export function sortParticipants(
   participants: LayoutParticipant[],
   pinnedUsers: string[],
-  activeSpeakerId: string | null,
+  _activeSpeakerId?: string | null,
 ): LayoutParticipant[] {
+  const pinned = new Set(pinnedUsers);
   return [...participants].sort((a, b) => {
-    // 1. Pinned priority
-    const aPinned = pinnedUsers.includes(a.id);
-    const bPinned = pinnedUsers.includes(b.id);
-    if (aPinned && !bPinned) return -1;
-    if (!aPinned && bPinned) return 1;
-
-    // 2. Hand Raised priority
-    if (a.isHandRaised && !b.isHandRaised) return -1;
-    if (!a.isHandRaised && b.isHandRaised) return 1;
-
-    // 3. Video Enabled priority
-    if (a.isVideoEnabled && !b.isVideoEnabled) return -1;
-    if (!a.isVideoEnabled && b.isVideoEnabled) return 1;
-
-    // 4. Local user last
-    if (a.isLocal && !b.isLocal) return 1;
-    if (!a.isLocal && b.isLocal) return -1;
-
+    const aPinned = pinned.has(a.id);
+    const bPinned = pinned.has(b.id);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (a.isHandRaised !== b.isHandRaised) return a.isHandRaised ? -1 : 1;
+    if (a.isVideoEnabled !== b.isVideoEnabled) return a.isVideoEnabled ? -1 : 1;
+    if (a.isLocal !== b.isLocal) return a.isLocal ? 1 : -1;
     return a.name.localeCompare(b.name);
   });
 }
 
+/** Tile shapes worth trying for a container. Portrait screens get taller tiles, like Meet on phones. */
+function aspectCandidates(containerW: number, containerH: number, count: number): number[] {
+  const ratio = containerW / containerH;
+  const candidates = [16 / 9];
+  if (ratio < 1.3) candidates.push(4 / 3, 1);
+  if (ratio < 0.85) candidates.push(3 / 4);
+  // One or two people on a phone: let the tiles fill the screen.
+  if (ratio < 0.85 && count <= 2) candidates.push(9 / 16);
+  return candidates;
+}
+
 /**
- * Optimizes rows/cols to fit N items in container width/height while maximizing area
- * and maintaining target aspect ratio.
+ * Finds the column count that gives the largest tiles for `count` items,
+ * with gaps accounted for and the tile shape chosen from `aspects`.
  */
 export function optimizeGrid(
   count: number,
   containerW: number,
   containerH: number,
-  targetAspect: number,
+  aspects: number | number[],
+  gap = TILE_GAP,
 ): { cols: number; rows: number; tileW: number; tileH: number } {
-  if (count <= 0) return { cols: 1, rows: 1, tileW: 0, tileH: 0 };
-
-  let maxArea = 0;
-  let bestCols = 1;
-  let bestRows = 1;
-  let bestTileW = 0;
-  let bestTileH = 0;
-
-  // Scan all possible column counts
-  for (let cols = 1; cols <= count; cols++) {
-    const rows = Math.ceil(count / cols);
-    const cellW = containerW / cols;
-    const cellH = containerH / rows;
-
-    // Fit aspect ratio inside grid cell
-    const tileW = Math.min(cellW, cellH * targetAspect);
-    const tileH = tileW / targetAspect;
-    const area = tileW * tileH;
-
-    if (area > maxArea) {
-      maxArea = area;
-      bestCols = cols;
-      bestRows = rows;
-      bestTileW = tileW;
-      bestTileH = tileH;
+  if (count <= 0 || containerW <= 0 || containerH <= 0)
+    return { cols: 1, rows: 1, tileW: 0, tileH: 0 };
+  const list = Array.isArray(aspects) ? aspects : [aspects];
+  let best = { cols: 1, rows: 1, tileW: 0, tileH: 0 };
+  let bestArea = -1;
+  for (const aspect of list) {
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+      const cellW = (containerW - gap * (cols - 1)) / cols;
+      const cellH = (containerH - gap * (rows - 1)) / rows;
+      if (cellW <= 0 || cellH <= 0) continue;
+      const tileW = Math.min(cellW, cellH * aspect);
+      const tileH = tileW / aspect;
+      const area = tileW * tileH;
+      // Prefer the wider shape on (near) ties so 16:9 stays the default look.
+      if (area > bestArea * 1.04) {
+        bestArea = area;
+        best = { cols, rows, tileW, tileH };
+      }
     }
   }
+  return best;
+}
 
+/** Smallest tile we accept before paginating, scaled to the screen. */
+function minTileSize(containerW: number, containerH: number) {
+  const small = containerW < 640 || containerH < 480;
+  return small ? { w: 136, h: 96 } : { w: 196, h: 112 };
+}
+
+/** How many tiles fit at a readable size. */
+export function gridCapacity(containerW: number, containerH: number): number {
+  const min = minTileSize(containerW, containerH);
+  let capacity = 1;
+  for (let n = 2; n <= MAX_TILES_PER_PAGE; n++) {
+    const g = optimizeGrid(n, containerW, containerH, aspectCandidates(containerW, containerH, n));
+    if (g.tileW >= min.w && g.tileH >= min.h) capacity = n;
+  }
+  return capacity;
+}
+
+/** Lays tiles out in a centered grid; the last row is centered too. */
+function fitGrid(
+  refs: TileRef[],
+  areaX: number,
+  areaY: number,
+  areaW: number,
+  areaH: number,
+  aspects: number | number[],
+  zIndex = 1,
+): LayoutItem[] {
+  const count = refs.length;
+  if (count === 0 || areaW <= 0 || areaH <= 0) return [];
+  const { cols, rows, tileW, tileH } = optimizeGrid(count, areaW, areaH, aspects);
+  const gridH = rows * tileH + (rows - 1) * TILE_GAP;
+  const startY = areaY + (areaH - gridH) / 2;
+
+  return refs.map((ref, i) => {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const inRow = r === rows - 1 ? count - r * cols : cols;
+    const rowW = inRow * tileW + (inRow - 1) * TILE_GAP;
+    const rowX = areaX + (areaW - rowW) / 2;
+    return {
+      id: ref.id,
+      type: ref.type,
+      x: Math.round(rowX + c * (tileW + TILE_GAP)),
+      y: Math.round(startY + r * (tileH + TILE_GAP)),
+      width: Math.round(tileW),
+      height: Math.round(tileH),
+      zIndex,
+    };
+  });
+}
+
+/**
+ * Fits camera tiles into a strip (or small grid) inside the given box. When not everyone
+ * fits, the last slot becomes a "+N others" tile instead of tiles spilling off-screen.
+ */
+function fitWithOverflow(
+  people: LayoutParticipant[],
+  areaX: number,
+  areaY: number,
+  areaW: number,
+  areaH: number,
+  opts: { minW: number; aspects: number[]; maxTiles?: number },
+): LayoutItem[] {
+  if (people.length === 0 || areaW <= 0 || areaH <= 0) return [];
+  let fit = 1;
+  const limit = Math.min(people.length, opts.maxTiles ?? MAX_TILES_PER_PAGE);
+  for (let n = 1; n <= limit; n++) {
+    const g = optimizeGrid(n, areaW, areaH, opts.aspects);
+    if (g.tileW >= opts.minW) fit = n;
+    else break;
+  }
+  if (fit >= people.length) {
+    return fitGrid(
+      people.map((p) => ({ id: p.id, type: "video" as const })),
+      areaX,
+      areaY,
+      areaW,
+      areaH,
+      opts.aspects,
+    );
+  }
+  const shown = people.slice(0, Math.max(fit - 1, 0));
+  const hidden = people.slice(shown.length);
+  const refs: TileRef[] = [
+    ...shown.map((p) => ({ id: p.id, type: "video" as const })),
+    { id: "__overflow", type: "overflow" },
+  ];
+  return fitGrid(refs, areaX, areaY, areaW, areaH, opts.aspects).map((item) =>
+    item.type === "overflow"
+      ? { ...item, hiddenCount: hidden.length, hiddenIds: hidden.slice(0, 3).map((p) => p.id) }
+      : item,
+  );
+}
+
+function single(
+  id: string,
+  type: LayoutItem["type"],
+  w: number,
+  h: number,
+  aspect?: number,
+  zIndex = 1,
+): LayoutItem {
+  if (!aspect) return { id, type, x: 0, y: 0, width: Math.round(w), height: Math.round(h), zIndex };
+  let tw = w;
+  let th = w / aspect;
+  if (th > h) {
+    th = h;
+    tw = h * aspect;
+  }
   return {
-    cols: bestCols,
-    rows: bestRows,
-    tileW: bestTileW,
-    tileH: bestTileH,
+    id,
+    type,
+    x: Math.round((w - tw) / 2),
+    y: Math.round((h - th) / 2),
+    width: Math.round(tw),
+    height: Math.round(th),
+    zIndex,
   };
 }
 
 /**
- * Generates layout coordinates for a centered grid, centering the last row items horizontally.
- * Single tile uses full container height to match sidebar panel height.
+ * A main stage (screen share or focused person) with everyone else alongside it:
+ * a column on the right for landscape screens, a small grid underneath on portrait ones.
  */
-function fitGrid(
-  ids: { id: string; type: "video" | "screen" }[],
-  containerW: number,
-  containerH: number,
-  aspect: number,
-  yOffsetStart: number = 0,
-  zIndex: number = 1,
+function stageWithStrip(
+  stage: TileRef[],
+  people: LayoutParticipant[],
+  w: number,
+  h: number,
+  stageAspect: number | number[],
 ): LayoutItem[] {
-  const count = ids.length;
-  if (count === 0) return [];
-
-  // Gap between tiles
-  const gap = 8;
-
-  // Single tile: maintain fixed aspect ratio and center in container (like Google Meet)
-  if (count === 1) {
-    // Calculate max size that fits while maintaining aspect ratio
-    let tileW = containerW;
-    let tileH = tileW / aspect;
-
-    // If height exceeds container, constrain by height instead
-    if (tileH > containerH) {
-      tileH = containerH;
-      tileW = tileH * aspect;
-    }
-
-    // Center the tile in the container
-    const startX = (containerW - tileW) / 2;
-    const startY = (containerH - tileH) / 2;
-
-    return [
-      {
-        id: ids[0].id,
-        type: ids[0].type,
-        x: Math.round(startX),
-        y: Math.round(yOffsetStart + startY),
-        width: Math.round(tileW),
-        height: Math.round(tileH),
-        zIndex,
-      },
-    ];
+  // Keep your own tile in view (in the first few slots) instead of letting it fall into "+N others".
+  const localIdx = people.findIndex((p) => p.isLocal);
+  if (localIdx > 2) {
+    const reordered = people.filter((_, i) => i !== localIdx);
+    reordered.splice(2, 0, people[localIdx]);
+    people = reordered;
   }
-
-  const { cols, rows, tileW, tileH } = optimizeGrid(count, containerW, containerH, aspect);
-
-  // Account for gaps in grid dimensions
-  const totalGapX = (cols - 1) * gap;
-  const totalGapY = (rows - 1) * gap;
-  const adjustedTileW = tileW - totalGapX / cols;
-  const adjustedTileH = tileH - totalGapY / rows;
-
-  const gridW = cols * adjustedTileW + totalGapX;
-  const gridH = rows * adjustedTileH + totalGapY;
-  const startX = (containerW - gridW) / 2;
-  const startY = yOffsetStart + (containerH - gridH) / 2;
-
-  const items: LayoutItem[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const r = Math.floor(i / cols);
-    const c = i % cols;
-
-    // Check if we are on the last row and it is not full
-    const isLastRow = r === rows - 1;
-    const itemsInLastRow = count - r * cols;
-
-    let x = startX + c * (adjustedTileW + gap);
-
-    if (isLastRow && itemsInLastRow < cols) {
-      // Center the remaining items of the last row horizontally
-      const lastRowGridW = itemsInLastRow * adjustedTileW + (itemsInLastRow - 1) * gap;
-      const lastRowStartX = (containerW - lastRowGridW) / 2;
-      x = lastRowStartX + c * (adjustedTileW + gap);
-    }
-
-    const y = startY + r * (adjustedTileH + gap);
-
-    items.push({
-      id: ids[i].id,
-      type: ids[i].type,
-      x: Math.round(x),
-      y: Math.round(y),
-      width: Math.round(adjustedTileW),
-      height: Math.round(adjustedTileH),
-      zIndex,
+  if (people.length === 0) return fitGrid(stage, 0, 0, w, h, stageAspect, 2);
+  const landscape = w >= h * 1.15;
+  if (landscape) {
+    const stripW = Math.round(Math.min(Math.max(w * 0.2, 168), 300));
+    const stageW = w - stripW - TILE_GAP;
+    const stageItems = fitGrid(stage, 0, 0, stageW, h, stageAspect, 2);
+    const stripItems = fitWithOverflow(people, stageW + TILE_GAP, 0, stripW, h, {
+      minW: stripW,
+      aspects: [16 / 9],
+      maxTiles: Math.max(Math.floor((h + TILE_GAP) / (stripW / (16 / 9) + TILE_GAP)), 1),
     });
+    return [...stageItems, ...stripItems];
   }
-
-  return items;
+  // Portrait: stage sized to the width, people share what's left below.
+  const aspects = Array.isArray(stageAspect) ? stageAspect : [stageAspect];
+  const stageH = Math.round(Math.min(w / Math.min(...aspects), h * 0.6));
+  const stageItems = fitGrid(stage, 0, 0, w, stageH, stageAspect, 2);
+  const used = Math.max(...stageItems.map((s) => s.y + s.height), 0);
+  const stripY = used + TILE_GAP;
+  const stripH = h - stripY;
+  if (stripH < 80) return stageItems;
+  const stripItems = fitWithOverflow(people, 0, stripY, w, stripH, {
+    minW: Math.min(150, (w - TILE_GAP) / 2),
+    aspects: [16 / 9, 4 / 3],
+    maxTiles: 6,
+  });
+  return [...stageItems, ...stripItems];
 }
 
-export function calculateLayout(params: LayoutEngineParams): LayoutItem[] {
+export function calculateLayout(params: LayoutEngineParams): LayoutResult {
   const {
     participants,
     screenShares,
     pinnedUsers,
     activeSpeakerId,
-    viewportWidth,
-    viewportHeight,
+    viewportWidth: w,
+    viewportHeight: h,
     mode,
   } = params;
+  const empty: LayoutResult = { items: [] };
+  if (w <= 0 || h <= 0) return empty;
 
-  if (viewportWidth <= 0 || viewportHeight <= 0) return [];
+  const sorted = sortParticipants(participants, pinnedUsers, activeSpeakerId);
+  const pinned = sorted.filter((p) => pinnedUsers.includes(p.id));
+  const speaker =
+    sorted.find((p) => p.id === activeSpeakerId && !p.isLocal) ||
+    sorted.find((p) => !p.isLocal) ||
+    sorted[0];
+  const focusPerson = pinned[0] || speaker;
+  const screens: TileRef[] = screenShares.map((s) => ({ id: s.id, type: "screen" }));
+  const hasScreens = screens.length > 0;
 
-  // Convert pinnedUsers to Set for O(1) lookups
-  const pinnedSet = new Set(pinnedUsers);
+  // A pin beats an automatic screen-share stage in the focus layouts.
+  const screenFirst = hasScreens && pinned.length === 0;
 
-  // Always use 16:9 aspect ratio for consistent tile sizing (like Google Meet)
-  const targetAspect = 16 / 9;
-
-  // 1. Sort participants by priority
-  const sortedPart = sortParticipants(participants, pinnedUsers, activeSpeakerId);
-
-  // 2. Identify active focus elements
-  const activePins = sortedPart.filter((p) => pinnedSet.has(p.id));
-  const activeSpeaker = sortedPart.find((p) => p.id === activeSpeakerId) || sortedPart[0];
-
-  // 3. Fallback layout matching depending on screen sharing activity
   let activeMode = mode;
-  if (screenShares.length > 0 && activeMode === "grid") {
-    activeMode = "presenter"; // Auto-switch to presenter if screen shares are active
-  }
+  if (hasScreens && activeMode === "grid") activeMode = "presenter";
 
-  // --- Layout Implementations ---
-
-  // SPOTLIGHT LAYOUT
   if (activeMode === "spotlight") {
-    const focusId =
-      activePins.length > 0 ? activePins[0].id : activeSpeaker ? activeSpeaker.id : "";
-
-    if (!focusId) return [];
-
-    return [
-      {
-        id: focusId,
-        type: "video",
-        x: 0,
-        y: 0,
-        width: viewportWidth,
-        height: viewportHeight,
-        zIndex: 1,
-      },
-    ];
+    if (screenFirst) return { items: [single(screens[0].id, "screen", w, h, SCREEN_ASPECT)] };
+    if (!focusPerson) return empty;
+    return { items: [single(focusPerson.id, "video", w, h)] };
   }
 
-  // CONTENT-FIRST LAYOUT (Screen share only grid, ignore camera feeds)
-  if (activeMode === "content-first") {
-    if (screenShares.length === 0) {
-      // Fallback to grid layout if no screen shares exist
-      return fitGrid(
-        sortedPart.map((p) => ({ id: p.id, type: "video" })),
-        viewportWidth,
-        viewportHeight,
-        targetAspect,
-      );
-    }
-
-    return fitGrid(
-      screenShares.map((s) => ({ id: s.id, type: "screen" })),
-      viewportWidth,
-      viewportHeight,
-      16 / 9, // Screens are always 16:9
-    );
+  if (activeMode === "content-first" && hasScreens) {
+    return { items: fitGrid(screens, 0, 0, w, h, SCREEN_ASPECT) };
   }
 
-  // PRESENTER LAYOUT (Screen shares in grid, cameras in horizontal filmstrip)
-  if (activeMode === "presenter") {
-    if (screenShares.length === 0) {
-      // Fallback to grid layout if no screen shares exist
-      return fitGrid(
-        sortedPart.map((p) => ({ id: p.id, type: "video" })),
-        viewportWidth,
-        viewportHeight,
-        targetAspect,
-      );
-    }
-
-    // Allocate 82% height to screen shares, 18% to filmstrip
-    const filmstripH = Math.round(viewportHeight * 0.18);
-    const contentH = viewportHeight - filmstripH;
-
-    // Layout screens
-    const screenItems = fitGrid(
-      screenShares.map((s) => ({ id: s.id, type: "screen" })),
-      viewportWidth,
-      contentH,
-      16 / 9,
-      0,
-      2,
-    );
-
-    // Layout cameras in bottom horizontal filmstrip
-    const cameraIds = sortedPart.map((p) => ({ id: p.id, type: "video" }));
-    const tileAspect = 16 / 9;
-    const tileW = Math.round(filmstripH * tileAspect * 0.85); // slightly smaller than full height
-    const tileH = Math.round(tileW / tileAspect);
-
-    const totalFilmstripW = cameraIds.length * tileW;
-    const startX = totalFilmstripW < viewportWidth ? (viewportWidth - totalFilmstripW) / 2 : 0;
-
-    const cameraItems: LayoutItem[] = cameraIds.map((item, idx) => ({
-      id: item.id,
-      type: "video",
-      x: Math.round(startX + idx * tileW),
-      y: Math.round(contentH + (filmstripH - tileH) / 2),
-      width: tileW,
-      height: tileH,
-      zIndex: 1,
-    }));
-
-    return [...screenItems, ...cameraItems];
+  if (activeMode === "presenter" && hasScreens) {
+    return { items: stageWithStrip(screens, sorted, w, h, SCREEN_ASPECT) };
   }
 
-  // SIDEBAR LAYOUT (Focused tile on left, filmstrip on right)
-  if (activeMode === "sidebar") {
-    if (sortedPart.length === 0) return [];
-
-    const focusParticipant = activePins.length > 0 ? activePins[0] : activeSpeaker;
-    if (!focusParticipant) return [];
-
-    // Right sidebar width is 24% of viewport width
-    const sidebarW = Math.round(viewportWidth * 0.24);
-    const mainW = viewportWidth - sidebarW;
-
-    // Focus Tile
-    const focusItem: LayoutItem = {
-      id: focusParticipant.id,
-      type: "video",
-      x: 0,
-      y: 0,
-      width: mainW,
-      height: viewportHeight,
-      zIndex: 2,
+  if (activeMode === "sidebar" && sorted.length > 0) {
+    if (screenFirst) return { items: stageWithStrip(screens, sorted, w, h, SCREEN_ASPECT) };
+    if (!focusPerson) return empty;
+    const rest = sorted.filter((p) => p.id !== focusPerson.id);
+    const stageAspect = w >= h * 1.15 ? 16 / 9 : [16 / 9, 4 / 3, 1];
+    return {
+      ...empty,
+      items: stageWithStrip([{ id: focusPerson.id, type: "video" }], rest, w, h, stageAspect),
     };
-
-    // Sidebar Items
-    const sidebarPart = sortedPart.filter((p) => p.id !== focusParticipant.id);
-    const tileAspect = 16 / 9;
-    const tileW = sidebarW - 16; // Margins
-    const tileH = Math.round(tileW / tileAspect);
-
-    const sidebarItems: LayoutItem[] = sidebarPart.map((p, idx) => ({
-      id: p.id,
-      type: "video",
-      x: Math.round(mainW + 8),
-      y: Math.round(idx * (tileH + 8) + 8),
-      width: tileW,
-      height: tileH,
-      zIndex: 1,
-    }));
-
-    return [focusItem, ...sidebarItems];
   }
 
-  // PICTURE-IN-PICTURE (PiP) LAYOUT (Primary takes background, secondary floats in corner)
-  if (activeMode === "pip") {
-    if (sortedPart.length === 0) return [];
-
-    // Main background user (e.g., remote participant)
-    const backgroundUser = sortedPart.find((p) => !p.isLocal) || sortedPart[0];
-    const backgroundItem: LayoutItem = {
-      id: backgroundUser.id,
-      type: "video",
-      x: 0,
-      y: 0,
-      width: viewportWidth,
-      height: viewportHeight,
-      zIndex: 1,
-    };
-
-    // Floating corner user (e.g. local participant)
-    const floatingUser = sortedPart.find((p) => p.id !== backgroundUser.id);
-    if (!floatingUser) {
-      return [backgroundItem];
-    }
-
-    // PIP tile dimensions: 20% of viewport
-    const pipW = Math.round(viewportWidth * 0.22);
+  if (activeMode === "pip" && sorted.length > 0) {
+    const background: TileRef | null = screenFirst
+      ? screens[0]
+      : focusPerson
+        ? { id: focusPerson.id, type: "video" }
+        : null;
+    if (!background) return empty;
+    const backgroundItem = single(
+      background.id,
+      background.type,
+      w,
+      h,
+      background.type === "screen" ? SCREEN_ASPECT : undefined,
+    );
+    const floater =
+      sorted.find((p) => p.isLocal && p.id !== background.id) ||
+      sorted.find((p) => p.id !== background.id);
+    if (!floater) return { items: [backgroundItem] };
+    const pipW = Math.round(Math.min(Math.max(w * 0.22, 128), 320));
     const pipH = Math.round(pipW * (9 / 16));
-
-    const floatingItem: LayoutItem = {
-      id: floatingUser.id,
-      type: "video",
-      x: Math.round(viewportWidth - pipW - 16), // Bottom-right corner offset
-      y: Math.round(viewportHeight - pipH - 16),
-      width: pipW,
-      height: pipH,
-      zIndex: 10, // Top layer
+    return {
+      ...empty,
+      items: [
+        backgroundItem,
+        {
+          id: floater.id,
+          type: "video",
+          x: Math.round(w - pipW - 12),
+          y: Math.round(h - pipH - 12),
+          width: pipW,
+          height: pipH,
+          zIndex: 10,
+        },
+      ],
     };
-
-    return [backgroundItem, floatingItem];
   }
 
-  // GRID LAYOUT (Standard optimized grid)
-  return fitGrid(
-    sortedPart.map((p) => ({ id: p.id, type: "video" })),
-    viewportWidth,
-    viewportHeight,
-    targetAspect,
-  );
+  // GRID (also the fallback for focus layouts with nothing to focus on)
+  if (sorted.length === 0)
+    return hasScreens ? { items: fitGrid(screens, 0, 0, w, h, SCREEN_ASPECT) } : empty;
+  // Like Meet's default view: up to 9 tiles (6 on phones). Past that, the last tile
+  // becomes "+N more" and opens the participants list. Your own tile always stays.
+  const cap = Math.min(gridCapacity(w, h), w < 640 ? GRID_MAX_TILES_PHONE : GRID_MAX_TILES);
+  if (sorted.length <= cap) {
+    const refs = sorted.map((p) => ({ id: p.id, type: "video" as const }));
+    return { items: fitGrid(refs, 0, 0, w, h, aspectCandidates(w, h, refs.length)) };
+  }
+  const local = sorted.find((p) => p.isLocal);
+  const others = sorted.filter((p) => !p.isLocal);
+  const shown = [...others.slice(0, local ? cap - 2 : cap - 1), ...(local ? [local] : [])];
+  const shownIds = new Set(shown.map((p) => p.id));
+  const hidden = sorted.filter((p) => !shownIds.has(p.id));
+  const refs: TileRef[] = [
+    ...shown.map((p) => ({ id: p.id, type: "video" as const })),
+    { id: "__overflow", type: "overflow" },
+  ];
+  return {
+    items: fitGrid(refs, 0, 0, w, h, aspectCandidates(w, h, refs.length)).map((item) =>
+      item.type === "overflow"
+        ? { ...item, hiddenCount: hidden.length, hiddenIds: hidden.slice(0, 3).map((p) => p.id) }
+        : item,
+    ),
+  };
 }

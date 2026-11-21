@@ -20,18 +20,18 @@ export async function GET(request: NextRequest) {
   // Check for OAuth errors
   if (error) {
     console.error("Google OAuth error:", error);
-    return NextResponse.redirect(`${baseUrl}/dashboard?error=oauth_error`);
+    return NextResponse.redirect(`${baseUrl}/?login_error=oauth_error`);
   }
 
   // Validate required params
   if (!code || !state) {
-    return NextResponse.redirect(`${baseUrl}/dashboard?error=missing_params`);
+    return NextResponse.redirect(`${baseUrl}/?login_error=missing_params`);
   }
 
   // Verify state matches cookie
   const storedState = request.cookies.get("oauth_state")?.value;
   if (!storedState || storedState !== state) {
-    return NextResponse.redirect(`${baseUrl}/dashboard?error=invalid_state`);
+    return NextResponse.redirect(`${baseUrl}/?login_error=invalid_state`);
   }
 
   try {
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     if (!tokenResponse.ok) {
       const errorData = await tokenResponse.text();
       console.error("Token exchange failed:", errorData);
-      return NextResponse.redirect(`${baseUrl}/dashboard?error=token_exchange_failed`);
+      return NextResponse.redirect(`${baseUrl}/?login_error=token_exchange_failed`);
     }
 
     const tokens = await tokenResponse.json();
@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
     });
 
     if (!userInfoResponse.ok) {
-      return NextResponse.redirect(`${baseUrl}/dashboard?error=userinfo_failed`);
+      return NextResponse.redirect(`${baseUrl}/?login_error=userinfo_failed`);
     }
 
     const googleUser = await userInfoResponse.json();
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (!user) {
-      return NextResponse.redirect(`${baseUrl}/dashboard?error=user_creation_failed`);
+      return NextResponse.redirect(`${baseUrl}/?login_error=user_creation_failed`);
     }
 
     // Create session JWT
@@ -143,6 +143,6 @@ export async function GET(request: NextRequest) {
     return response;
   } catch (error) {
     console.error("OAuth callback error:", error);
-    return NextResponse.redirect(`${baseUrl}/dashboard?error=callback_error`);
+    return NextResponse.redirect(`${baseUrl}/?login_error=callback_error`);
   }
 }

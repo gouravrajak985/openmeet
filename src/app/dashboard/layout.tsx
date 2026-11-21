@@ -8,7 +8,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // "user" role accounts (the default for every sign-up, and every account
   // that existed before roles were introduced) never see the dashboard —
   // only the public landing page, until an admin promotes them.
-  if (session?.user && session.user.role === "user") {
+  // Signed out: the landing page has the "Log in" button (and "Join now").
+  if (!session?.user || session.user.role === "user") {
     redirect("/");
   }
   return <DashboardSessionProvider session={session}>{children}</DashboardSessionProvider>;

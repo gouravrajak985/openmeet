@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { getSession } from "@/lib/auth";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 
@@ -23,6 +24,13 @@ export async function GET(request: NextRequest) {
     redirectAfterLogin.startsWith("/") &&
     !redirectAfterLogin.startsWith("//");
 
+  // Already signed in: never send the user through Google again.
+  const session = await getSession();
+  if (session?.user) {
+    const home = session.user.role === "user" ? "/" : "/dashboard";
+    return NextResponse.redirect(new URL(isValidRedirect ? redirectAfterLogin : home, baseUrl));
+  }
+
   if (!clientId) {
     return NextResponse.json({ error: "Google OAuth not configured" }, { status: 500 });
   }
@@ -39,8 +47,9 @@ export async function GET(request: NextRequest) {
         response_type: "code",
         scope: "openid email profile",
         state,
-        access_type: "offline",
-        prompt: "consent",
+        // Only the access token is used (to read the profile once), so no refresh
+        // token and no forced consent screen; Google just asks which account.
+        prompt: "select_account",
       }).toString(),
   );
 

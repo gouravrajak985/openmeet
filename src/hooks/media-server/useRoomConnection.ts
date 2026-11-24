@@ -148,6 +148,9 @@ export function useRoomConnection({ serverUrl, token, getFreshToken }: UseRoomCo
       rejoining = false;
       if (result === "aborted") return toast.dismiss(REJOIN_TOAST_ID);
       if (result === "rejoined") {
+        // A rejoin starts a fresh chat like any join: no history (deletes made
+        // while away could not be applied to it).
+        useMeetingStore.getState().clearChat();
         toast.success("Rejoined the meeting", { id: REJOIN_TOAST_ID, duration: 4000 });
         setConnectionStatus(false, true, null);
         await publishLocalMedia(r, true);

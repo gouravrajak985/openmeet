@@ -158,18 +158,17 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   setVideoEnabled: (enabled) => set({ videoEnabled: enabled }),
   setAudioDeviceId: (id) => set({ audioDeviceId: id }),
   setVideoDeviceId: (id) => set({ videoDeviceId: id }),
+  // Chat is live only: someone who (re)joins sees messages sent from then on,
+  // never history. Saved chat used to be restored from localStorage, which
+  // also brought back messages a host deleted while that user was away.
   setMeetingInfo: (roomId, token) =>
     set(() => {
-      let savedMessages: ChatMessage[] = [];
       if (typeof window !== "undefined") {
         try {
-          const cached = localStorage.getItem(`chat_messages_${roomId}`);
-          if (cached) {
-            savedMessages = JSON.parse(cached);
-          }
-        } catch (e) {}
+          localStorage.removeItem(`chat_messages_${roomId}`); // left by older versions
+        } catch {}
       }
-      return { roomId, token, chatMessages: savedMessages };
+      return { roomId, token, chatMessages: [], unreadChatCount: 0 };
     }),
   setConnectionStatus: (connecting, connected, error = null) =>
     set({ isConnecting: connecting, isConnected: connected, error }),
@@ -196,11 +195,6 @@ export const useMeetingStore = create<MeetingState>((set) => ({
         timestamp: Date.now(),
       };
       const newMessages = [...state.chatMessages, newMsg];
-      if (state.roomId && typeof window !== "undefined") {
-        try {
-          localStorage.setItem(`chat_messages_${state.roomId}`, JSON.stringify(newMessages));
-        } catch (e) {}
-      }
       return {
         chatMessages: newMessages,
         unreadChatCount: state.activeSidebar === "chat" ? 0 : state.unreadChatCount + 1,
@@ -209,22 +203,9 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   deleteChatMessage: (messageId) =>
     set((state) => {
       const newMessages = state.chatMessages.filter((msg) => msg.id !== messageId);
-      if (state.roomId && typeof window !== "undefined") {
-        try {
-          localStorage.setItem(`chat_messages_${state.roomId}`, JSON.stringify(newMessages));
-        } catch (e) {}
-      }
       return { chatMessages: newMessages };
     }),
-  clearChat: () =>
-    set((state) => {
-      if (state.roomId && typeof window !== "undefined") {
-        try {
-          localStorage.removeItem(`chat_messages_${state.roomId}`);
-        } catch (e) {}
-      }
-      return { chatMessages: [], unreadChatCount: 0 };
-    }),
+  clearChat: () => set({ chatMessages: [], unreadChatCount: 0 }),
   addRaisedHand: (identity) =>
     set((state) => ({
       raisedHands: state.raisedHands.includes(identity)

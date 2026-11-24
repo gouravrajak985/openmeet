@@ -1,6 +1,7 @@
+import { startRecording } from "@/server/services/livekit/recording.service";
 import { deleteRoom } from "../livekit/delete-room";
 import { createRoom } from "../livekit/create-room";
-import { stopEgress, startRoomRecording } from "../livekit/egress";
+import { stopEgress } from "../livekit/egress";
 import { ConferenceRoomDao } from "../../dao/conferenceroom-dao";
 import { RecordingDao } from "../../dao/recording-dao";
 import { ApiError } from "../../utils/api-helper";
@@ -150,25 +151,13 @@ export async function startSession({ roomId }: StartSessionOptions): Promise<ICo
     throw new ApiError("Failed to start meeting", 500);
   }
 
-  if (startedConferenceRoom.isRecording) {
+  // Record if the session asked for it, or every session with RECORD_ALL_SESSIONS.
+  // isRecording is the "recording running" lock; a create-time true only means
+  // "record this one", so release it before starting.
+  if (startedConferenceRoom.isRecording || config.RECORD_ALL_SESSIONS) {
+    await ConferenceRoomDao.updateConferenceRoomByRoomId(roomId, { isRecording: false });
     try {
-      const filepath = `recordings/${roomId}_${Date.now()}.mp4`;
-      const egressInfo = await startRoomRecording(roomId, filepath);
-      if (egressInfo?.egressId) {
-        await RecordingDao.createRecording({
-          conferenceRoomId: String(startedConferenceRoom._id),
-          roomId,
-          egressId: egressInfo.egressId,
-          recordingStatus: RecordingStatus.RECORDING,
-          startedAt: new Date(),
-          s3Bucket: config.AWS_S3_BUCKET_NAME,
-          s3Region: config.AWS_S3_REGION,
-          s3ObjectKey: filepath,
-        });
-        logger.info(
-          `Meeting recording started for room ${roomId} with egressId: ${egressInfo.egressId}`,
-        );
-      }
+      await startRecording(roomId, "meeting started");
     } catch (recError) {
       logger.error("Failed to start meeting recording", recError);
       // Log and continue — the host can still join even if recording fails.

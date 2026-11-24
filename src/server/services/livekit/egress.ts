@@ -27,8 +27,8 @@ export async function startRoomRecording(
 
   logger.info(`Starting room composite egress for room ${roomId} with default template`);
 
-  // Use RoomCompositeEgress with LiveKit's built-in default template
-  // Available layouts: "grid", "speaker", "single-speaker" (add "-light" suffix for white background)
+  // RoomCompositeEgress with the egress image's own template (sherymeet-egress/template-default)
+  // Layout from RECORDING_LAYOUT: "pip" (default), "grid", "speaker", "single-speaker" (+ "-light")
   const egressInfo = await client.startRoomCompositeEgress(
     roomId,
     new EncodedFileOutput({
@@ -44,7 +44,7 @@ export async function startRoomRecording(
       },
     }),
     {
-      layout: "speaker", // Use speaker layout - shows active speaker prominently
+      layout: config.RECORDING_LAYOUT,
       encodingOptions: new EncodingOptions({
         width: 1920,
         height: 1080,

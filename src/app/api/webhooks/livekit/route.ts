@@ -5,6 +5,13 @@ import { RecordingStatus } from "@/server/types/conferenceroom.types";
 import { dbConnect } from "@/server/utils/db-connect";
 import { logger } from "@/server/utils/logger";
 import { config } from "@/server/utils/config";
+import {
+  ensureRecording,
+  isAdminRole,
+  recordingEnded,
+  roleFromMetadata,
+  scheduleStopIfNoAdmin,
+} from "@/server/services/livekit/recording.service";
 
 export enum WebhookEventNames {
   ROOM_STARTED = "room_started",
@@ -48,6 +55,22 @@ export async function POST(request: NextRequest) {
       event = JSON.parse(bodyText);
     }
     logger.info(`Received LiveKit Webhook event: ${event.event}`);
+
+    // Recording follows the admins (RECORD_ALL_SESSIONS): an admin joining starts
+    // it if it is not running; the last admin leaving stops it so it is saved.
+    const roomName: string | undefined = event.room?.name;
+    if (roomName && event.participant) {
+      const admin = isAdminRole(roleFromMetadata(event.participant.metadata));
+      if (admin && event.event === WebhookEventNames.PARTICIPANT_JOINED) {
+        await ensureRecording(roomName, `admin ${event.participant.identity} joined`);
+      } else if (
+        admin &&
+        (event.event === WebhookEventNames.PARTICIPANT_LEFT ||
+          event.event === WebhookEventNames.PARTICIPANT_CONNECTION_ABORTED)
+      ) {
+        scheduleStopIfNoAdmin(roomName);
+      }
+    }
     // Egress updates (starting, active, ending, complete, failed)
     if (
       event.event === WebhookEventNames.EGRESS_ENDED ||
@@ -114,6 +137,9 @@ export async function POST(request: NextRequest) {
           }
           await RecordingDao.updateRecording({ egressId }, updateData);
           logger.info(`Updated recording ${egressId} database status to: ${recordingStatus}`);
+          if (event.event === WebhookEventNames.EGRESS_ENDED && recording.roomId) {
+            await recordingEnded(recording.roomId);
+          }
         }
       }
     }

@@ -30,6 +30,14 @@ const envSchema = z.object({
   LOG_FORMAT: z.enum(["json", "pretty"]).optional(),
   // URL the egress agent will use to load the recorder view (may differ from NEXT_PUBLIC_API_URL if egress runs in a different network)
   RECORDING_BASE_URL: z.string().optional(),
+  // Recording layout of the egress template: "pip" (screen share full frame, sharer's camera in a corner),
+  // "speaker", "grid", "single-speaker" (add "-light" for a white background)
+  RECORDING_LAYOUT: z.string().default("pip"),
+  // Record every session while a host or co-host is in the room (see recording.service.ts)
+  RECORD_ALL_SESSIONS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   // Google OAuth (for dashboard login)
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
@@ -69,6 +77,8 @@ function collectRawEnv() {
     AWS_S3_BUCKET_NAME: process.env.AWS_S3_BUCKET_NAME,
     AWS_S3_REGION: process.env.AWS_S3_REGION,
     RECORDING_BASE_URL: process.env.RECORDING_BASE_URL,
+    RECORDING_LAYOUT: process.env.RECORDING_LAYOUT,
+    RECORD_ALL_SESSIONS: process.env.RECORD_ALL_SESSIONS,
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     AUTH_SECRET: process.env.AUTH_SECRET,

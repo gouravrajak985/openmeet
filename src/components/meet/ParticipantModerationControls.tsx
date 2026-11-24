@@ -112,18 +112,6 @@ export default function ParticipantModerationControls({
     }
   }
 
-  // Only a signed room token reaches the browser. LiveKit validates its
-  // admin grant; no API key/secret or server config is imported here.
-  async function getRoomApi() {
-    const host = process.env.NEXT_PUBLIC_LIVEKIT_URL?.replace(/^wss:/, "https:").replace(
-      /^ws:/,
-      "http:",
-    );
-    if (!host) throw new Error("LiveKit URL is unavailable");
-    const { LiveKitAPI } = await import("livekit-server-sdk");
-    return new LiveKitAPI({ host, token }).room;
-  }
-
   async function postAccess(path: string, body: Record<string, unknown>, fallback: string) {
     const response = await fetch(
       `/api/server/${encodeURIComponent(room.name)}/participants/${path}`,
@@ -139,8 +127,7 @@ export default function ParticipantModerationControls({
 
   async function mute() {
     if (!microphone?.trackSid) throw new Error("This participant has no published microphone");
-    const api = await getRoomApi();
-    await api.mutePublishedTrack(room.name, participant.identity, microphone.trackSid, true);
+    await postAccess("mute", { trackSid: microphone.trackSid }, "Could not mute the microphone");
     toast.success("Microphone muted");
   }
 
@@ -166,8 +153,7 @@ export default function ParticipantModerationControls({
 
   async function revokeMicrophone() {
     if (!muted && microphone?.trackSid) {
-      const api = await getRoomApi();
-      await api.mutePublishedTrack(room.name, participant.identity, microphone.trackSid, true);
+      await postAccess("mute", { trackSid: microphone.trackSid }, "Could not mute the microphone");
     }
     await postAccess("microphone", { revoke: true }, "Could not revoke microphone permission");
     toast.success("Microphone permission revoked");
@@ -184,8 +170,7 @@ export default function ParticipantModerationControls({
   }
 
   async function removeFromMeeting() {
-    const api = await getRoomApi();
-    await api.removeParticipant(room.name, participant.identity);
+    await postAccess("remove", {}, "Could not remove the participant");
     toast.success(`${displayName} was removed`);
   }
 

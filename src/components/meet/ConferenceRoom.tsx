@@ -130,6 +130,8 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
 
   // Role comes from the token metadata, never from "is this me"
   const isAdmin = isCoHostOrAbove(room.localParticipant);
+  const reactionsEnabled = useMeetingStore((state) => state.reactionsEnabled);
+  const reactionsOffByHost = !reactionsEnabled && !isAdmin;
 
   // The meeting room fills the viewport: lock page scroll while it's open.
   useEffect(() => {
@@ -521,8 +523,10 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
             sendReaction={sendReaction}
             disabled={
               room.state !== ConnectionState.Connected ||
-              room.localParticipant.permissions?.canPublishData === false
+              room.localParticipant.permissions?.canPublishData === false ||
+              reactionsOffByHost
             }
+            disabledReason={reactionsOffByHost ? "Turned off by the host" : undefined}
           />
           {/* Raise Hand */}
           <button

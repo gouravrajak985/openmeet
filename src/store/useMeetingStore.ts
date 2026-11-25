@@ -62,6 +62,12 @@ interface MeetingState {
   setChatSlowModeSeconds: (seconds: number) => void;
   lastChatSentAt: number;
   setLastChatSentAt: (timestamp: number) => void;
+  /** Host setting: participants and panelists may send reactions. */
+  reactionsEnabled: boolean;
+  setReactionsEnabled: (enabled: boolean) => void;
+  /** Host setting: who participants' and panelists' messages go to. */
+  chatAudience: ChatRecipient;
+  setChatAudience: (audience: ChatRecipient) => void;
 
   // Set once the local user leaves the room (null while in it)
   exitReason: MeetingExitReason | null;
@@ -135,6 +141,10 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   setChatSlowModeSeconds: (seconds) => set({ chatSlowModeSeconds: seconds }),
   lastChatSentAt: 0,
   setLastChatSentAt: (timestamp) => set({ lastChatSentAt: timestamp }),
+  reactionsEnabled: true,
+  setReactionsEnabled: (enabled) => set({ reactionsEnabled: enabled }),
+  chatAudience: "everyone",
+  setChatAudience: (audience) => set({ chatAudience: audience }),
   captionsEnabled: false,
 
   exitReason: null,
@@ -251,6 +261,8 @@ export const useMeetingStore = create<MeetingState>((set) => ({
       chatEnabled: true,
       chatSlowModeSeconds: 0,
       lastChatSentAt: 0,
+      reactionsEnabled: true,
+      chatAudience: "everyone",
       captionsEnabled: false,
       transcriptions: {},
       layoutMode: "grid",

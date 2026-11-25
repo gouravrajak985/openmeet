@@ -2,16 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import {
-  Send,
-  X,
-  MessageSquare,
-  Lock,
-  ChevronDown,
-  MoreVertical,
-  MessageSquareOff,
-  Trash2,
-} from "lucide-react";
+import { Send, X, MessageSquare, Lock, MoreVertical, MessageSquareOff, Trash2 } from "lucide-react";
 import { useChat } from "@/hooks/media-server/useChat";
 import { Room, ConnectionState } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
@@ -32,6 +23,7 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
   const chatSlowModeSeconds = useMeetingStore((state) => state.chatSlowModeSeconds);
   const lastChatSentAt = useMeetingStore((state) => state.lastChatSentAt);
   const token = useMeetingStore((state) => state.token);
+  const chatAudience = useMeetingStore((state) => state.chatAudience);
   // Hosts and co-hosts bypass chat lock and slow mode.
   const isHost = isCoHostOrAbove(room.localParticipant);
   const isAdmin = isCoHostOrAbove(room.localParticipant);
@@ -40,7 +32,8 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
     (chatEnabled || isHost) && room.state === ConnectionState.Connected && !isChatBlocked;
   const [sending, setSending] = useState(false);
   const [inputText, setInputText] = useState("");
-  const [recipient, setRecipient] = useState<ChatRecipient>("everyone");
+  // Hosts and co-hosts always send to everyone; others follow the host's setting.
+  const recipient: ChatRecipient = isAdmin ? "everyone" : chatAudience;
   const [cooldownRemaining, setCooldownRemaining] = useState(0);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
@@ -290,21 +283,11 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
         onSubmit={handleSend}
         className="flex-shrink-0 p-3 border-t border-md-outline-variant/30 bg-md-surface-container/30 space-y-2.5"
       >
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-medium text-md-on-surface-variant">To:</span>
-          <div className="relative">
-            <select
-              value={recipient}
-              disabled={!canCompose || sending}
-              onChange={(event) => setRecipient(event.target.value as ChatRecipient)}
-              className="appearance-none rounded-lg border border-md-outline-variant/50 bg-md-surface pl-3 pr-7 py-1.5 text-xs text-md-on-surface outline-none focus:border-md-primary disabled:opacity-50 cursor-pointer"
-            >
-              <option value="everyone">Everyone</option>
-              <option value="host">Hosts only</option>
-            </select>
-            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-md-on-surface-variant pointer-events-none" />
-          </div>
-        </div>
+        {!isAdmin && chatAudience === "host" && (
+          <p className="text-[10px] text-md-on-surface-variant">
+            The host has set messages to go to hosts only.
+          </p>
+        )}
 
         <div className="flex items-end gap-2">
           <input

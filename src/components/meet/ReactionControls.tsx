@@ -8,10 +8,14 @@ import { REACTIONS, type ReactionEmoji } from "./reactions";
 export default function ReactionControls({
   sendReaction,
   disabled,
+  disabledReason,
 }: {
   sendReaction: (emoji: ReactionEmoji) => Promise<void>;
   disabled: boolean;
+  /** Shown as the tooltip and spoken label while the button is disabled. */
+  disabledReason?: string;
 }) {
+  const reason = disabled ? disabledReason : undefined;
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -64,15 +68,16 @@ export default function ReactionControls({
   }, [open]);
 
   return (
-    <div ref={container} className="relative">
+    // The title sits on the wrapper: a disabled button has pointer-events: none.
+    <div ref={container} className="relative" title={reason}>
       <button
         ref={trigger}
         type="button"
         disabled={disabled}
         onClick={() => setOpen(!open)}
-        aria-label="Reactions"
+        aria-label={reason ? `Reactions: ${reason}` : "Reactions"}
         aria-expanded={open && !disabled}
-        title="Reactions"
+        title={reason ?? "Reactions"}
         className="control-btn p-2.5 sm:p-3.5 rounded-full hover:bg-md-surface-container-highest text-md-on-surface-variant disabled:opacity-30 disabled:pointer-events-none"
       >
         <Smile className="w-4 h-4 sm:w-5 sm:h-5" />

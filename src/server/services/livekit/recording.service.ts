@@ -6,6 +6,7 @@ import { ApiError } from "@/server/utils/api-helper";
 import { config } from "@/server/utils/config";
 import { logger } from "@/server/utils/logger";
 import { getActiveRoomEgress, startRoomRecording, stopRoomRecording } from "./egress";
+import { ensureRoomBrandName } from "./create-room";
 
 // One place that starts and stops room recordings, used by the Record button,
 // the meeting start, and the LiveKit webhooks.
@@ -81,6 +82,9 @@ export async function startRecording(roomId: string, source: string): Promise<St
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filepath = `recordings/${roomId}/${timestamp}.mp4`;
   try {
+    // The recorder reads the brand screen name from the room metadata.
+    const brandSource = locked ?? (await ConferenceRoomDao.getConferenceRoom({ roomId }));
+    await ensureRoomBrandName(roomId, brandSource?.brandName);
     const egressInfo = await startRoomRecording(roomId, filepath);
     if (!egressInfo) throw new ApiError("Failed to start recording - S3 not configured", 500);
     await RecordingDao.createRecording({

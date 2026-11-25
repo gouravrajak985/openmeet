@@ -73,7 +73,11 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   {
     /* Use ScreenShare hook */
   }
-  const brandName = useBrandName(room);
+  // Room metadata first (set by the server); the meeting details are the
+  // fallback for a room that was re-created without it.
+  const roomBrandName = useBrandName(room);
+  const meetBrandName = useMeetingStore((state) => state.meetDetails?.brandName ?? null);
+  const brandName = roomBrandName ?? meetBrandName;
   const { isScreenSharing, toggleScreenShare } = useScreenShare(room);
   {
     /* Use Chat hook */

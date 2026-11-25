@@ -73,3 +73,17 @@ async function addBrandName(service: RoomServiceClient, room: Room, brandName: s
     // The brand screen is cosmetic; never fail a session start over it.
   }
 }
+
+/** Puts the brand name on a live room if it is missing (e.g. the room was
+ * re-created by a join after it emptied). No-op when the room does not exist. */
+export async function ensureRoomBrandName(roomName: string, brandName?: string | null) {
+  if (!brandName || !apiKey || !apiSecret || !livekitUrl) return;
+  const host = livekitUrl.replace("wss://", "https://").replace("ws://", "http://");
+  const roomService = new RoomServiceClient(host, apiKey, apiSecret);
+  try {
+    const [room] = await roomService.listRooms([roomName]);
+    if (room) await addBrandName(roomService, room, brandName);
+  } catch {
+    // cosmetic only
+  }
+}

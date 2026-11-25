@@ -32,6 +32,7 @@ interface PublicMeetDetails {
   hasPasscode: boolean;
   startedAt: Date | null;
   endedAt: Date | null;
+  brandName?: string | null;
 }
 
 interface VerifyTokenResponse {

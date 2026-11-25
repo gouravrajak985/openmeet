@@ -45,6 +45,8 @@ export interface PublicMeetDetails {
   hasPasscode: boolean;
   startedAt: Date | null;
   endedAt: Date | null;
+  /** Shown on the brand screen (no camera on, nothing shared). */
+  brandName: string | null;
 }
 
 export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
@@ -60,6 +62,7 @@ export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
     hasPasscode: Boolean(room.passcode),
     startedAt: room.startedAt,
     endedAt: room.endedAt,
+    brandName: room.brandName ?? null,
   };
 }
 
@@ -155,7 +158,12 @@ export async function startSession({ roomId }: StartSessionOptions): Promise<ICo
   }
 
   // Room must exist on the LiveKit server before Egress can record it.
-  await createRoom(roomId, undefined, await resolveBrandName(conferenceRoom));
+  const brandName = await resolveBrandName(conferenceRoom);
+  if (brandName && !conferenceRoom.brandName) {
+    // Saved so every join (meeting details) and every recording can read it.
+    await ConferenceRoomDao.updateConferenceRoomByRoomId(roomId, { brandName }).catch(() => null);
+  }
+  await createRoom(roomId, undefined, brandName);
 
   const startedConferenceRoom = await ConferenceRoomDao.startConferenceRoom(roomId);
   if (!startedConferenceRoom) {

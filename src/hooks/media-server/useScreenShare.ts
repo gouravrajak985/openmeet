@@ -1,14 +1,27 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Room, RoomEvent, LocalTrackPublication, Track, ConnectionState } from "livekit-client";
+import {
+  Room,
+  RoomEvent,
+  LocalTrackPublication,
+  LocalVideoTrack,
+  Track,
+  ConnectionState,
+} from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
 import { toAppError } from "@/types/error-types";
 import { canParticipantShareScreen } from "@/components/meet/participant-permissions";
+import { watchScreenShareMotion } from "./screen-share-motion";
 
 export function useScreenShare(room: Room | null) {
   const { isScreenSharing, toggleScreenShare } = useMeetingStore();
   const [screenSharePublication, setScreenSharePublication] =
     useState<LocalTrackPublication | null>(null);
+  const stopMotionWatchRef = useRef<(() => void) | null>(null);
+  const stopMotionWatch = useCallback(() => {
+    stopMotionWatchRef.current?.();
+    stopMotionWatchRef.current = null;
+  }, []);
   // Mirrors the token grant: webinar attendees cannot publish anything.
   const canShare = !room || canParticipantShareScreen(room.localParticipant);
 
@@ -27,14 +40,28 @@ export function useScreenShare(room: Room | null) {
         // Include current tab option for easier audio sharing
         selfBrowserSurface: "include",
         surfaceSwitching: "include",
+        // Start sharp (slides, code, websites); the motion watcher switches to
+        // smooth playback when a video plays.
+        contentHint: "detail",
       });
 
       // Publish all tracks (video and audio if user selected "Share tab audio")
       let videoPub: LocalTrackPublication | undefined;
       for (const track of tracks) {
-        const pub = await room.localParticipant.publishTrack(track);
+        // The room default (maintain-framerate) is for cameras. A screen keeps
+        // its resolution under pressure so text stays readable.
+        const pub = await room.localParticipant.publishTrack(
+          track,
+          track.kind === Track.Kind.Video
+            ? { degradationPreference: "maintain-resolution" }
+            : undefined,
+        );
         if (track.kind === Track.Kind.Video) {
           videoPub = pub;
+          if (track instanceof LocalVideoTrack) {
+            stopMotionWatch();
+            stopMotionWatchRef.current = watchScreenShareMotion(track);
+          }
         }
       }
 
@@ -54,11 +81,12 @@ export function useScreenShare(room: Room | null) {
       toggleScreenShare(false);
       toast.error("Could not start screen sharing: " + (err.message || "Permission denied"));
     }
-  }, [room, toggleScreenShare]);
+  }, [room, toggleScreenShare, stopMotionWatch]);
 
   const stopScreenShare = useCallback(async () => {
     if (!room) return;
     try {
+      stopMotionWatch();
       await room.localParticipant.setScreenShareEnabled(false);
       setScreenSharePublication(null);
       toggleScreenShare(false);
@@ -67,7 +95,7 @@ export function useScreenShare(room: Room | null) {
       const err = toAppError(unknownErr);
       toast.error("Failed to stop screen sharing");
     }
-  }, [room, toggleScreenShare]);
+  }, [room, toggleScreenShare, stopMotionWatch]);
 
   const handleToggle = useCallback(async () => {
     if (isScreenSharing) {
@@ -86,6 +114,7 @@ export function useScreenShare(room: Room | null) {
 
     const handleLocalTrackUnpublished = (publication: LocalTrackPublication) => {
       if (publication.trackName === "screen_share" || publication.source === "screen_share") {
+        stopMotionWatch();
         setScreenSharePublication(null);
         toggleScreenShare(false);
         // A lost connection unpublishes every track and then emits Disconnected
@@ -114,7 +143,9 @@ export function useScreenShare(room: Room | null) {
       room.localParticipant.off(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished);
       room.off(RoomEvent.Connected, handleConnected);
     };
-  }, [room, toggleScreenShare, startScreenShare]);
+  }, [room, toggleScreenShare, startScreenShare, stopMotionWatch]);
+
+  useEffect(() => stopMotionWatch, [stopMotionWatch]);
 
   return {
     isScreenSharing,

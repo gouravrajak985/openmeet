@@ -45,12 +45,16 @@ export async function startRoomRecording(
     }),
     {
       layout: config.RECORDING_LAYOUT,
+      // The recorder (sherymeet-egress) saves files in constant-quality mode:
+      // a still slide costs almost nothing, motion gets more bits. videoBitrate
+      // is only the cap for heavy motion. About 200-350 MB per 2-hour class.
+      // Speech needs no more than 64 kbps audio.
       encodingOptions: new EncodingOptions({
         width: 1920,
         height: 1080,
         framerate: 30,
-        videoBitrate: 1000,
-        audioBitrate: 256,
+        videoBitrate: 3000,
+        audioBitrate: 64,
       }),
     },
   );

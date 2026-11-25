@@ -365,7 +365,11 @@ function ParticipantTile({
         isSpeaker ? "border-md-primary" : "border-md-outline-variant"
       } ${isFullscreen ? "!rounded-none" : ""} ${className}`}
     >
-      {/* Video element - always rendered for track attachment */}
+      {/* Video element - always rendered for track attachment. While it waits for
+          frames it is made transparent, never display:none: adaptive streaming
+          pauses video attached to a hidden element, so a camera turned on after
+          we joined would never send a frame and the tile would stay on the
+          avatar until a refresh. The avatar overlay covers it meanwhile. */}
       {/* Parent's overflow-hidden clips to inner rounded shape automatically */}
       <video
         ref={videoRef}
@@ -375,7 +379,7 @@ function ParticipantTile({
         style={{ imageRendering: "auto" }}
         className={`w-full h-full object-cover ${
           isLocal ? "transform -scale-x-100" : ""
-        } ${videoMuted || !videoTrack || !isVideoLive || isVirtual ? "hidden" : ""}`}
+        } ${videoMuted || !videoTrack || !isVideoLive || isVirtual ? "opacity-0" : ""}`}
       />
 
       {/* Avatar placeholder (camera off, or warming up before first frame) */}

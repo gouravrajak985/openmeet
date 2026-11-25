@@ -106,7 +106,7 @@ export function useRoomConnection({ serverUrl, token, getFreshToken }: UseRoomCo
           priority: "high",
         },
         screenShareEncoding: {
-          maxBitrate: 2_500_000,
+          maxBitrate: 3_000_000,
           maxFramerate: 15,
           priority: "high",
         },

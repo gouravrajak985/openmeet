@@ -43,6 +43,10 @@ export function useScreenShare(room: Room | null) {
         // Start sharp (slides, code, websites); the motion watcher switches to
         // smooth playback when a video plays.
         contentHint: "detail",
+        // Up to 2560 px (Retina/4K screens were squeezed to 1080p and text got
+        // soft). Browsers never upscale screen capture, so smaller screens are
+        // sent at their own size.
+        resolution: { width: 2560, height: 1600, frameRate: 30 },
       });
 
       // Publish all tracks (video and audio if user selected "Share tab audio")

@@ -50,10 +50,11 @@ export async function startRoomRecording(
       // is only the cap for heavy motion. About 200-350 MB per 2-hour class.
       // Speech needs no more than 64 kbps audio.
       encodingOptions: new EncodingOptions({
-        width: 1920,
-        height: 1080,
+        // 1440p so screen-share text stays sharp (the share is up to 2560 px).
+        width: 2560,
+        height: 1440,
         framerate: 30,
-        videoBitrate: 3000,
+        videoBitrate: 4500,
         audioBitrate: 64,
       }),
     },

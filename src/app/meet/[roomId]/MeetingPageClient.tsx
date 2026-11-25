@@ -12,7 +12,6 @@ import {
   Clock,
   RefreshCw,
   Lock,
-  Lightbulb,
   LogIn,
   UserPlus,
   XCircle,
@@ -52,7 +51,6 @@ interface MeetingPageClientProps {
 export enum GateStatus {
   VERIFYING = "verifying",
   NO_ACCESS = "noAccess",
-  START = "start",
   WAITING_HOST = "waitingHost",
   READY = "ready",
   ERROR = "error",
@@ -145,6 +143,9 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
 
   const [gateMessage, setGateMessage] = useState("");
   const [isStarting, setIsStarting] = useState(false);
+  // Host with a room that isn't live yet: the pre-join button starts it.
+  const [isRoomAdmin, setIsRoomAdmin] = useState(false);
+  const [hostNeedsStart, setHostNeedsStart] = useState(false);
   const verifyParamsRef = useRef({ token: "", password: "" });
   // Host and co-host join with mic and camera off; they turn them on when the
   // class starts. Applied once per page load, so a rejoin keeps their choice.
@@ -208,7 +209,11 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       const isActive = result.data?.meetStatus === StatusType.Active;
       if (result.data?.roomAdmin) {
         applyHostMediaDefaults();
-        setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+        // Hosts go straight to the device preview; its button starts the
+        // room when it isn't live yet, or just joins when it already is.
+        setIsRoomAdmin(true);
+        setHostNeedsStart(!isActive);
+        setGateStatus(GateStatus.READY);
       } else {
         setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
       }
@@ -268,17 +273,25 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   }, [gateStatus, hasEntered, roomId]);
   // Host-triggered: creates the LiveKit room, activates the meeting, and
   // (only if the meet was created with recording enabled) starts Egress.
-  const handleStartMeeting = useCallback(async () => {
+  const handleStartMeeting = useCallback(async (): Promise<boolean> => {
     setIsStarting(true);
     try {
       const result = await startMeeting(roomId, verifyParamsRef.current.token);
       if (result.success) {
-        setGateStatus(GateStatus.READY);
-      } else {
-        toast.error(result.message || "Failed to start the meeting.");
+        setHostNeedsStart(false);
+        return true;
       }
-    } catch (err) {
+      // Already started elsewhere (another tab or co-host)? Then just join.
+      const check = await verifyMeetingToken({ roomId, token: verifyParamsRef.current.token });
+      if (check.success && check.data?.meetStatus === StatusType.Active) {
+        setHostNeedsStart(false);
+        return true;
+      }
+      toast.error(result.message || "Failed to start the meeting.");
+      return false;
+    } catch {
       toast.error("Could not reach the server to start the meeting.");
+      return false;
     } finally {
       setIsStarting(false);
     }
@@ -373,7 +386,9 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                       verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
                       const isActive = tokenResult.data.meetStatus === StatusType.Active;
                       applyHostMediaDefaults();
-                      setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                      setIsRoomAdmin(true);
+                      setHostNeedsStart(!isActive);
+                      setGateStatus(GateStatus.READY);
                       return;
                     }
                   }
@@ -394,7 +409,9 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                       verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
                       const isActive = tokenResult.data.meetStatus === StatusType.Active;
                       applyHostMediaDefaults();
-                      setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                      setIsRoomAdmin(true);
+                      setHostNeedsStart(!isActive);
+                      setGateStatus(GateStatus.READY);
                       return;
                     }
                   }
@@ -452,7 +469,9 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                   verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
                   const isActive = tokenResult.data.meetStatus === StatusType.Active;
                   applyHostMediaDefaults();
-                  setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
+                  setIsRoomAdmin(true);
+                  setHostNeedsStart(!isActive);
+                  setGateStatus(GateStatus.READY);
                   return;
                 }
               }
@@ -980,31 +999,6 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
     );
   }
 
-  if (gateStatus === GateStatus.START) {
-    return (
-      <GateScreen
-        eyebrow="The floor is yours"
-        icon={<Lightbulb className="w-11 h-11 short:w-6 short:h-6" />}
-        title="Take the stage"
-        description={
-          meetDetails?.isRecording
-            ? "Open the room and your guests step in. Recording begins with you — you're the first voice they'll hear."
-            : "Open the room and your guests step in. You're the first voice they'll hear."
-        }
-      >
-        <button
-          type="button"
-          onClick={handleStartMeeting}
-          disabled={isStarting}
-          className="btn-press inline-flex w-full items-center justify-center gap-2.5 short:gap-1.5 bg-md-primary hover:bg-md-primary-hover text-md-on-primary px-8 py-4 short:px-5 short:py-2.5 rounded-md-full text-lg short:text-sm font-medium cursor-pointer disabled:opacity-60 disabled:pointer-events-none"
-        >
-          {isStarting && <Loader2 className="w-5 h-5 short:w-4 short:h-4 animate-spin" />}
-          {isStarting ? "Starting..." : "Start meeting"}
-        </button>
-      </GateScreen>
-    );
-  }
-
   // Meet type: participant joining without token - show prejoin with name entry
   if (gateStatus === GateStatus.MEET_JOIN) {
     return <PreJoinScreen roomId={roomId} onJoin={handleMeetJoin} allowNameEdit />;
@@ -1347,5 +1341,30 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   }
 
   // Render the pre-join preview screen by default
+  if (isRoomAdmin) {
+    const noun = meetDetails?.type === "webinar" ? "webinar" : "meeting";
+    return (
+      <PreJoinScreen
+        roomId={roomId}
+        userName={username}
+        isSubmitting={isStarting}
+        submitLabel={
+          hostNeedsStart ? (isStarting ? `Starting ${noun}...` : `Start ${noun}`) : `Join ${noun}`
+        }
+        submitHint={
+          hostNeedsStart
+            ? meetDetails?.isRecording
+              ? "Opens the room for everyone and starts the recording"
+              : "Opens the room so your guests can join"
+            : `Your ${noun} is live. You'll rejoin as host.`
+        }
+        onJoin={async () => {
+          if (hostNeedsStart && !(await handleStartMeeting())) return;
+          await handleJoin();
+        }}
+      />
+    );
+  }
+
   return <PreJoinScreen roomId={roomId} onJoin={handleJoin} userName={username} />;
 }

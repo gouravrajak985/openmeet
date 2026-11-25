@@ -146,6 +146,16 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   const [gateMessage, setGateMessage] = useState("");
   const [isStarting, setIsStarting] = useState(false);
   const verifyParamsRef = useRef({ token: "", password: "" });
+  // Host and co-host join with mic and camera off; they turn them on when the
+  // class starts. Applied once per page load, so a rejoin keeps their choice.
+  const hostMediaDefaultsAppliedRef = useRef(false);
+  const applyHostMediaDefaults = () => {
+    if (hostMediaDefaultsAppliedRef.current) return;
+    hostMediaDefaultsAppliedRef.current = true;
+    const store = useMeetingStore.getState();
+    store.setAudioEnabled(false);
+    store.setVideoEnabled(false);
+  };
   const roomRef = useRef<Room | null>(null);
   const gateStatusRef = useRef<GateStatus>(GateStatus.VERIFYING);
   const wasConnectedRef = useRef(false);
@@ -197,6 +207,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
       }
       const isActive = result.data?.meetStatus === StatusType.Active;
       if (result.data?.roomAdmin) {
+        applyHostMediaDefaults();
         setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
       } else {
         setGateStatus(isActive ? GateStatus.READY : GateStatus.WAITING_HOST);
@@ -361,6 +372,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                       setActiveToken(tokenResult.data.token);
                       verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
                       const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                      applyHostMediaDefaults();
                       setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
                       return;
                     }
@@ -381,6 +393,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                       setActiveToken(tokenResult.data.token);
                       verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
                       const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                      applyHostMediaDefaults();
                       setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
                       return;
                     }
@@ -438,6 +451,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
                   setActiveToken(tokenResult.data.token);
                   verifyParamsRef.current = { token: tokenResult.data.token, password: "" };
                   const isActive = tokenResult.data.meetStatus === StatusType.Active;
+                  applyHostMediaDefaults();
                   setGateStatus(isActive ? GateStatus.READY : GateStatus.START);
                   return;
                 }

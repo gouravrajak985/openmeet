@@ -24,6 +24,12 @@ interface PreJoinScreenProps {
   onJoin: (username: string) => void;
   userName?: string;
   allowNameEdit?: boolean; // For meet type: always allow name editing
+  /** Main button text. Defaults to "Step into the room". */
+  submitLabel?: string;
+  /** Line under the main button. */
+  submitHint?: string;
+  /** Shows a spinner and blocks the button while the host starts the room. */
+  isSubmitting?: boolean;
 }
 
 export default function PreJoinScreen({
@@ -31,6 +37,9 @@ export default function PreJoinScreen({
   onJoin,
   userName,
   allowNameEdit,
+  submitLabel = "Step into the room",
+  submitHint = "Others will see you the moment you enter",
+  isSubmitting = false,
 }: PreJoinScreenProps) {
   const { setUsername, audioEnabled, videoEnabled, audioDeviceId, videoDeviceId } =
     useMeetingStore();
@@ -118,6 +127,7 @@ export default function PreJoinScreen({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!inputName.trim()) {
       toast.error("Please enter your name");
       return;
@@ -352,14 +362,17 @@ export default function PreJoinScreen({
                 <div className="prejoin-submit-section flex flex-col items-center gap-3">
                   <button
                     type="submit"
-                    className="prejoin-submit-btn btn-press group w-full flex items-center justify-center gap-2.5 rounded-md-full bg-md-primary hover:bg-md-primary-hover text-md-on-primary py-4 px-8 text-lg font-medium"
+                    disabled={isSubmitting}
+                    aria-busy={isSubmitting}
+                    className="prejoin-submit-btn btn-press group w-full flex items-center justify-center gap-2.5 rounded-md-full bg-md-primary hover:bg-md-primary-hover text-md-on-primary py-4 px-8 text-lg font-medium disabled:opacity-60 disabled:pointer-events-none"
                   >
-                    <span>Step into the room</span>
-                    <ArrowRight className="w-5 h-5 transition-transform duration-200 group-hover:translate-x-1" />
+                    {isSubmitting && <Loader2 className="w-5 h-5 animate-spin" />}
+                    <span>{submitLabel}</span>
+                    {!isSubmitting && (
+                      <ArrowRight className="w-5 h-5 transition-transform duration-200 group-hover:translate-x-1" />
+                    )}
                   </button>
-                  <p className="prejoin-hint text-sm text-md-on-surface-variant">
-                    Others will see you the moment you enter
-                  </p>
+                  <p className="prejoin-hint text-sm text-md-on-surface-variant">{submitHint}</p>
                 </div>
               </form>
             </div>

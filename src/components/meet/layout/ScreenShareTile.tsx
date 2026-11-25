@@ -171,9 +171,9 @@ export const ScreenShareTile: React.FC<ScreenShareTileProps> = ({
         {presenterName}&apos;s screen
       </div>
 
-      {/* Presenter video PiP - shows in bottom-left during fullscreen */}
+      {/* Presenter video PiP - bottom-right during fullscreen, like the recording. Small on phones so the shared content stays visible. */}
       {isFullscreen && (
-        <div className="absolute bottom-20 left-4 w-48 h-36 rounded-xl overflow-hidden border-2 border-white/20 shadow-2xl z-30 bg-md-surface-container">
+        <div className="absolute bottom-12 right-2 w-[clamp(6rem,18vmin,12rem)] aspect-video rounded-lg [@media(min-width:640px)_and_(min-height:500px)]:bottom-20 [@media(min-width:640px)_and_(min-height:500px)]:right-4 [@media(min-width:640px)_and_(min-height:500px)]:rounded-xl overflow-hidden border border-white/20 [@media(min-width:640px)_and_(min-height:500px)]:border-2 shadow-2xl z-30 bg-md-surface-container">
           {/* Video element - always rendered to allow attachment */}
           <video
             ref={presenterVideoRef}
@@ -188,11 +188,11 @@ export const ScreenShareTile: React.FC<ScreenShareTileProps> = ({
               <img
                 src={getAvatarUrl(presenterName, presenterIdentity)}
                 alt={presenterName}
-                className="w-16 h-16 rounded-full"
+                className="w-8 h-8 [@media(min-width:640px)_and_(min-height:500px)]:w-16 [@media(min-width:640px)_and_(min-height:500px)]:h-16 rounded-full"
               />
             </div>
           )}
-          <div className="absolute bottom-2 left-2 bg-black/60 backdrop-blur-sm px-2 py-0.5 rounded-md text-[10px] text-white font-medium">
+          <div className="hidden [@media(min-width:640px)_and_(min-height:500px)]:block absolute bottom-2 left-2 bg-black/60 backdrop-blur-sm px-2 py-0.5 rounded-md text-[10px] text-white font-medium">
             {presenterName}
           </div>
         </div>

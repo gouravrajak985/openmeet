@@ -11,7 +11,8 @@ import {
   Tv2,
   Layers,
   Subtitles,
-  XCircle,
+  Circle,
+  Square,
   LogOut,
   Check,
 } from "lucide-react";
@@ -23,9 +24,11 @@ import { type LayoutMode, WEBINAR_LAYOUT_MODES, effectiveLayoutMode } from "./la
 interface SettingsPanelProps {
   room: Room;
   onClose: () => void;
-  /** Host or co-host: may end the meeting for everyone. */
+  /** Host or co-host: may start and stop the recording. */
   isAdmin: boolean;
-  handleEndMeeting: () => void;
+  isRecording: boolean;
+  isRecordingLoading: boolean;
+  toggleRecording: () => void;
   setShowLeaveModal: (show: boolean) => void;
   isFullScreen?: boolean;
 }
@@ -42,7 +45,9 @@ const layoutOptions: { mode: LayoutMode; label: string; icon: typeof LayoutGrid 
 export default function SettingsPanel({
   onClose,
   isAdmin,
-  handleEndMeeting,
+  isRecording,
+  isRecordingLoading,
+  toggleRecording,
   setShowLeaveModal,
   isFullScreen = false,
 }: SettingsPanelProps) {
@@ -190,18 +195,38 @@ export default function SettingsPanel({
 
             {isAdmin && (
               <button
-                onClick={() => {
-                  onClose();
-                  handleEndMeeting();
-                }}
-                className="w-full flex items-center gap-3 p-3 rounded-xl bg-md-error/10 border border-md-error/20 hover:bg-md-error/20 transition-colors"
+                onClick={toggleRecording}
+                disabled={isRecordingLoading}
+                className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors disabled:opacity-50 ${
+                  isRecording
+                    ? "bg-md-error/10 border-md-error/20 hover:bg-md-error/20"
+                    : "bg-md-surface-container border-md-outline-variant/30 hover:bg-md-surface-container-highest"
+                }`}
               >
-                <div className="w-8 h-8 rounded-lg bg-md-error/20 flex items-center justify-center">
-                  <XCircle className="w-4 h-4 text-md-error" />
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                    isRecording ? "bg-md-error/20" : "bg-md-surface-variant/50"
+                  }`}
+                >
+                  {isRecording ? (
+                    <Square className="w-3.5 h-3.5 text-md-error fill-current" />
+                  ) : (
+                    <Circle className="w-4 h-4 text-md-error" />
+                  )}
                 </div>
                 <div className="text-left">
-                  <p className="text-sm font-medium text-md-error">End for Everyone</p>
-                  <p className="text-[10px] text-md-on-surface-variant">Close the meeting</p>
+                  <p
+                    className={`text-sm font-medium ${isRecording ? "text-md-error" : "text-md-on-surface"}`}
+                  >
+                    {isRecording ? "Stop Recording" : "Start Recording"}
+                  </p>
+                  <p className="text-[10px] text-md-on-surface-variant">
+                    {isRecordingLoading
+                      ? "Please wait…"
+                      : isRecording
+                        ? "Recording is on"
+                        : "Record this meeting"}
+                  </p>
                 </div>
               </button>
             )}

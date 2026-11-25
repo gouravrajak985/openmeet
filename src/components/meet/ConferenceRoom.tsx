@@ -44,8 +44,8 @@ import {
   Users,
   LayoutGrid,
   Circle,
-  Square,
   X,
+  PhoneOff,
 } from "lucide-react";
 import LayoutManager from "./layout/LayoutManager";
 
@@ -506,8 +506,10 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
                   room={room}
                   onClose={() => toggleSidebar("settings")}
                   isAdmin={isAdmin}
-                  handleEndMeeting={handleEndMeeting}
                   setShowLeaveModal={setShowLeaveModal}
+                  isRecording={isRecording}
+                  isRecordingLoading={isRecordingLoading}
+                  toggleRecording={toggleRecording}
                   isFullScreen={panelMode === "full"}
                 />
               )}
@@ -619,23 +621,18 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
               </button>
             </>
           )}
-          {/* Recording (hosts and co-hosts) */}
+          {/* End for everyone (hosts and co-hosts). Recording moved to the Settings panel. */}
           {isAdmin && (
             <button
-              onClick={toggleRecording}
-              disabled={isRecordingLoading}
-              className={`control-btn p-2.5 sm:p-3.5 rounded-full border disabled:opacity-50 ${
-                isRecording
-                  ? "bg-md-error-container border-md-error/40 text-md-error"
-                  : "bg-transparent hover:bg-md-surface-container-highest text-md-on-surface-variant hover:text-md-on-surface border-transparent"
-              }`}
-              title={isRecording ? "Stop Recording" : "Start Recording"}
+              onClick={handleEndMeeting}
+              className="control-btn ml-1 sm:ml-2 px-3 py-2.5 sm:px-4 sm:py-3.5 rounded-full border border-transparent bg-md-error text-md-on-error hover:bg-md-error/90 flex items-center gap-2"
+              title="End meeting for everyone"
+              aria-label="End meeting for everyone"
             >
-              {isRecording ? (
-                <Square className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current animate-pop-in" />
-              ) : (
-                <Circle className="w-4 h-4 sm:w-5 sm:h-5 animate-pop-in" />
-              )}
+              <PhoneOff className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span className="hidden sm:inline text-sm font-semibold whitespace-nowrap">
+                End for everyone
+              </span>
             </button>
           )}
         </div>

@@ -35,6 +35,7 @@ export interface IConferenceRoom {
   isRecording: boolean;
   isTranscription: boolean;
   createdBy?: string; // User ID for meet/webinar type
+  brandName?: string | null; // API client name shown when no video is on (e.g. "Sheryians Coding School")
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -51,6 +52,7 @@ export interface IConferenceRoomDocument extends Document {
   isRecording: boolean;
   isTranscription: boolean;
   createdBy?: string; // User ID for meet/webinar type
+  brandName?: string | null; // API client name shown when no video is on (e.g. "Sheryians Coding School")
   createdAt: Date;
   updatedAt: Date;
 }

@@ -18,6 +18,7 @@ function generateRoomCode(): string {
 export async function createRoom(
   roomName?: string,
   maxParticipants: number = defaultMaxParticipants,
+  brandName?: string | null,
 ): Promise<Room> {
   if (!apiKey || !apiSecret || !livekitUrl) {
     throw new Error("LIVEKIT_API_KEY, LIVEKIT_API_SECRET, and LIVEKIT_URL must be set");
@@ -32,7 +33,9 @@ export async function createRoom(
   try {
     const existingRooms = await roomService.listRooms([roomName]);
     if (existingRooms.length > 0) {
-      return existingRooms[0];
+      const existing = existingRooms[0];
+      if (brandName) await addBrandName(roomService, existing, brandName);
+      return existing;
     }
   } catch (error) {
     throw new Error("Failed to list rooms: " + error);
@@ -42,8 +45,31 @@ export async function createRoom(
       name: roomName,
       emptyTimeout: Number(roomEmptyTimeout),
       maxParticipants,
+      // Read by the app and the recorder for the brand screen.
+      ...(brandName ? { metadata: JSON.stringify({ brandName }) } : {}),
     });
   } catch (error) {
     throw new Error("Failed to create room: " + error);
+  }
+}
+
+// Adds the brand name to a live room's metadata, keeping other settings
+// (chat lock, slow mode). Unreadable metadata is left alone.
+async function addBrandName(service: RoomServiceClient, room: Room, brandName: string) {
+  let metadata: Record<string, unknown> = {};
+  if (room.metadata) {
+    try {
+      const parsed = JSON.parse(room.metadata);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      metadata = parsed;
+    } catch {
+      return;
+    }
+  }
+  if (metadata.brandName === brandName) return;
+  try {
+    await service.updateRoomMetadata(room.name, JSON.stringify({ ...metadata, brandName }));
+  } catch {
+    // The brand screen is cosmetic; never fail a session start over it.
   }
 }

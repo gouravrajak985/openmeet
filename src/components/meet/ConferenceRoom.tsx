@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Room, ConnectionState, Track } from "livekit-client";
 import { useParticipants } from "@/hooks/media-server/useParticipants";
 import { useScreenShare } from "@/hooks/media-server/useScreenShare";
+import { useBrandName } from "./brand-screen";
 import { useChat } from "@/hooks/media-server/useChat";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import ReactionControls from "./ReactionControls";
@@ -72,6 +73,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
   {
     /* Use ScreenShare hook */
   }
+  const brandName = useBrandName(room);
   const { isScreenSharing, toggleScreenShare } = useScreenShare(room);
   {
     /* Use Chat hook */
@@ -449,6 +451,7 @@ export default function ConferenceRoom({ room }: ConferenceRoomProps) {
             remoteParticipants={stageParticipants}
             activeSpeaker={activeSpeaker}
             emptyMessage={isWebinar ? "Waiting for the host to start presenting" : undefined}
+            brandName={brandName}
             onOverflowClick={canSeePeople ? () => toggleSidebar("participants") : undefined}
           />
           {/* Real-time Captions Overlay */}

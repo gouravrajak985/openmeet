@@ -57,6 +57,7 @@ export async function createInstantWebinar(
   isRecording: boolean,
   isTranscription: boolean,
   ownerId?: string,
+  brandName?: string,
 ): Promise<Partial<IConferenceRoom>> {
   await dbConnect();
   if (ownerId) {
@@ -80,6 +81,7 @@ export async function createInstantWebinar(
         isRecording: isRecording,
         isTranscription: isTranscription,
         createdBy: ownerId,
+        brandName: brandName || null,
       });
       if (webinar) {
         return webinar;

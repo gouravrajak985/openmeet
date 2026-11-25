@@ -67,6 +67,11 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
       default: null,
       index: true,
     },
+    // API client name shown on the brand screen (no camera on, nothing shared).
+    brandName: {
+      type: String,
+      default: null,
+    },
   },
   {
     timestamps: true,

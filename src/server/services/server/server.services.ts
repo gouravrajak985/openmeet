@@ -3,6 +3,7 @@ import { deleteRoom } from "../livekit/delete-room";
 import { createRoom } from "../livekit/create-room";
 import { stopEgress } from "../livekit/egress";
 import { ConferenceRoomDao } from "../../dao/conferenceroom-dao";
+import { ApiClientDao } from "../../dao/api-client-dao";
 import { RecordingDao } from "../../dao/recording-dao";
 import { ApiError } from "../../utils/api-helper";
 import { dbConnect } from "../../utils/db-connect";
@@ -123,6 +124,22 @@ export async function endSession({ roomId }: EndSessionOptions): Promise<IConfer
   return endedConferenceRoom;
 }
 
+// Name for the brand screen: the API client that created the session, or for
+// dashboard sessions the owner's most recent API client. Null hides the name.
+async function resolveBrandName(room: IConferenceRoom): Promise<string | null> {
+  if (room.brandName) return room.brandName;
+  if (!room.createdBy) return null;
+  try {
+    const [client] = await ApiClientDao.getApiClients(
+      { createdBy: room.createdBy },
+      { select: "name", sort: { createdAt: -1 }, limit: 1 },
+    );
+    return client?.name || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function startSession({ roomId }: StartSessionOptions): Promise<IConferenceRoom> {
   await dbConnect();
 
@@ -138,7 +155,7 @@ export async function startSession({ roomId }: StartSessionOptions): Promise<ICo
   }
 
   // Room must exist on the LiveKit server before Egress can record it.
-  await createRoom(roomId);
+  await createRoom(roomId, undefined, await resolveBrandName(conferenceRoom));
 
   const startedConferenceRoom = await ConferenceRoomDao.startConferenceRoom(roomId);
   if (!startedConferenceRoom) {

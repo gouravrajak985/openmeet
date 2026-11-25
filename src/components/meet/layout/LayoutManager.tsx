@@ -7,6 +7,7 @@ import { LayoutParticipant, LayoutScreenShare, LayoutResult, effectiveLayoutMode
 import LayoutAnimator from "./LayoutAnimator";
 import ParticipantTile from "../ParticipantTile";
 import ScreenShareTile from "./ScreenShareTile";
+import { BrandScreen } from "../brand-screen";
 
 interface LayoutManagerProps {
   localParticipant: Participant | null;
@@ -17,6 +18,8 @@ interface LayoutManagerProps {
   emptyMessage?: string;
   /** Called when the "+N others" tile is clicked (e.g. to open the participants list). */
   onOverflowClick?: () => void;
+  /** Shown full-stage when nobody has a camera on and nothing is shared. */
+  brandName?: string | null;
 }
 
 export const LayoutManager: React.FC<LayoutManagerProps> = ({
@@ -26,6 +29,7 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   updateKey,
   emptyMessage,
   onOverflowClick,
+  brandName,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -263,7 +267,17 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
         }
       })}
 
-      {mappedParticipants.length === 0 && mappedScreenShares.length === 0 && (
+      {/* Brand screen over the tiles (they stay mounted: remote audio plays from them). */}
+      {brandName &&
+        mappedScreenShares.length === 0 &&
+        !mappedParticipants.some((p) => p.isVideoEnabled) && (
+          <BrandScreen
+            name={brandName}
+            note={mappedParticipants.length === 0 ? emptyMessage : undefined}
+          />
+        )}
+
+      {!brandName && mappedParticipants.length === 0 && mappedScreenShares.length === 0 && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-md-on-surface-variant text-sm animate-fade-in">
           {emptyMessage ? (
             <>

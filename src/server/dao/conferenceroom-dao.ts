@@ -23,6 +23,7 @@ export interface ICreateConferenceRoomInput {
   isRecording?: boolean;
   isTranscription?: boolean;
   createdBy?: string;
+  brandName?: string | null;
 }
 
 export class ConferenceRoomDao {

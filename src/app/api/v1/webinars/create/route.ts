@@ -40,7 +40,13 @@ export async function createWebinarHandler(request: AuthenticatedRequest) {
       }
     }
     // Call service to generate room code and save in MongoDB
-    const webinar = await createInstantWebinar(passcode, canRecord, canTranscription, ownerId);
+    const webinar = await createInstantWebinar(
+      passcode,
+      canRecord,
+      canTranscription,
+      ownerId,
+      host.name,
+    );
     if (!webinar || !webinar.roomId) {
       throw new ApiError("Failed to create webinar", 500);
     }

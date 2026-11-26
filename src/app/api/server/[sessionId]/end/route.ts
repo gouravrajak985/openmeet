@@ -7,14 +7,14 @@ import { ipRateLimitMiddleware } from "@/server/middleware/ip-rate-limit-middlew
 import { validateBodyMiddleware } from "@/server/middleware/validate-body-middleware";
 import { endSessionSchema } from "@/server/validator/server.validator";
 import { AuthenticatedRequest } from "@/server/types/auth.types";
-import { endSession } from "@/server/services/server/server.services";
+import { endSession, toPublicMeetDetails } from "@/server/services/server/server.services";
 
 export async function endMeetHandler(request: AuthenticatedRequest) {
   try {
     const { roomId, token } = request.validatedBody as z.infer<typeof endSessionSchema>;
     await requireRoomAdmin(token, roomId, "Only the host or co-host can end the meeting");
     const updatedMeet = await endSession({ roomId });
-    return ApiResponse.success({ meet: updatedMeet });
+    return ApiResponse.success({ meet: toPublicMeetDetails(updatedMeet) });
   } catch (error) {
     return ApiResponse.fromError(error, "Failed to end meeting");
   }

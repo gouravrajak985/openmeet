@@ -351,11 +351,17 @@ Ends a webinar from your backend: transitions status to `"ended"`, stops any act
   "data": {
     "meet": {
       "roomId": "01HXYZ...",
-      "type": "webinar",
+      "roomCode": "01HXYZ...",
       "status": "ended",
+      "type": "webinar",
+      "joinType": null,
+      "registrationMethod": null,
       "isRecording": false,
+      "isTranscription": false,
+      "hasPasscode": true,
       "startedAt": "2026-07-11T12:00:00.000Z",
-      "endedAt": "2026-07-11T13:05:00.000Z"
+      "endedAt": "2026-07-11T13:05:00.000Z",
+      "brandName": "Your API key name"
     }
   },
   "message": "Meeting ended successfully.",
@@ -363,7 +369,7 @@ Ends a webinar from your backend: transitions status to `"ended"`, stops any act
 }
 ```
 
-`data.meet` is the stored room record; it may include more fields than shown. Rely only on the fields above.
+`data.meet` contains only the public fields above. The passcode itself is never returned — `hasPasscode` tells you whether one is set.
 
 #### Errors
 
@@ -490,7 +496,17 @@ Ends a meeting: transitions status to `"ended"`, stops active recordings, and de
   "data": {
     "meet": {
       "roomId": "01HXYZ...",
-      "status": "ended"
+      "roomCode": "01HXYZ...",
+      "status": "ended",
+      "type": "webinar",
+      "joinType": null,
+      "registrationMethod": null,
+      "isRecording": false,
+      "isTranscription": false,
+      "hasPasscode": true,
+      "startedAt": "2026-07-11T12:00:00.000Z",
+      "endedAt": "2026-07-11T13:05:00.000Z",
+      "brandName": "Your API key name"
     }
   },
   "message": "Success",

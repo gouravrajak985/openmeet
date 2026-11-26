@@ -4,9 +4,22 @@ This document describes how client applications authenticate and interact with S
 
 ---
 
-## 1. Environment & Base URL Configuration
+## 1. Getting API Credentials
 
-Sherymeet is single-tenant and has no login or dashboard — the one API key/secret pair is provisioned by the deployer via `pnpm create-client` (see `scripts/create-client.ts`), which prints the credentials once. Store them securely; they cannot be retrieved again, only rotated (rerun the script to mint a new pair).
+API keys are created self-service from the SheryMeet dashboard:
+
+1. Sign in at `${SHERYMEET_BASE_URL}/dashboard` with Google. New accounts start with the `user` role, which has no dashboard access; an admin must promote your account to `client` (or `admin`) first.
+2. Open **Developers → API keys** and create a key. Give it a **name** (max 100 characters) — this name is used as the host's display name and as the brand name shown in the room. Optionally set **allowed domains** (max 20) and custom rate limits.
+3. The dashboard shows the **API key** (`x-api-key`) and the **client secret** once. Copy the secret immediately; it is stored encrypted and can never be shown again.
+
+Managing keys:
+
+- **Rotate** issues a new secret for the same API key. Rotation from the dashboard is a hard cutover: the old secret stops working immediately, so deploy the new secret right after rotating.
+- **Revoke** disables the key permanently.
+- Key settings (name, domains, limits) can't be edited after creation — create a new key instead.
+- Recording and transcription (`allowRecording` / `allowTranscription`) are off for every dashboard-created key. Ask a SheryMeet admin to enable them for your key.
+
+Operators running their own deployment can still provision a key from the command line with `pnpm create-client` (`scripts/create-client.ts`). Keys created that way have no dashboard owner and are not billed in coins.
 
 Before calling the APIs, the client must configure the following environment variables in their backend service's `.env` configuration file:
 
@@ -19,6 +32,10 @@ SHERYMEET_CLIENT_SECRET=sm_sec_your_actual_plaintext_secret_here
 # Development URL: http://localhost:3000
 # Production URL:  https://your-backend-domain.com
 SHERYMEET_BASE_URL=http://localhost:3000
+
+# The Origin your backend sends and signs with.
+# Must match one of the key's allowed domains, if it has any.
+SHERYMEET_ORIGIN=https://app.yourcompany.com
 ```
 
 > [!IMPORTANT]
@@ -43,7 +60,7 @@ Every request must include the following headers:
 | `x-nonce`             | Yes         | A unique string (e.g., UUID) that acts as a single-use token to prevent replay attacks.                                                                              |
 | `x-signature-version` | Yes         | Must be set to `v1`.                                                                                                                                                 |
 | `x-signature`         | Yes         | The calculated HMAC-SHA256 signature of the canonical payload, signed using your plaintext client secret.                                                            |
-| `Origin`              | Optional    | Whitelisted origin header if domain restrictions are configured.                                                                                                     |
+| `Origin`              | Recommended | The origin you sign with (see `ORIGIN` below). Required in practice when your key has allowed domains: it must match one of them.                                    |
 
 > [!TIP]
 > **Local Development Hostname Exception**: If the incoming `Origin` / `Referer` hostname is a local loopback address (`localhost` or `127.0.0.1`), the port check is bypassed. Only the hostname is compared against the allowed domain list, permitting seamless local testing across different development ports (e.g., `localhost:3000` will successfully match a whitelisted `localhost:3001` or `localhost`).
@@ -72,7 +89,7 @@ To calculate the `x-signature` header:
    ORIGIN
    ```
    - _Note: `CANONICAL_QUERY_STRING` is the query parameters sorted alphabetically and URL-encoded. If none exist, use an empty string._
-   - _Note: If `ORIGIN` is not present, use an empty string._
+   - _Note: `ORIGIN` is never empty on the server side — see the `ORIGIN` field below. Always send an `Origin` header and sign that exact value._
 
    #### Canonical Payload Fields Breakdown:
    - **`HTTP_METHOD`**: The uppercase name of the HTTP action being performed (e.g., `POST`, `GET`). Binds the signature to a specific HTTP verb to prevent replaying a safe GET request as a state-changing POST/DELETE request.
@@ -82,65 +99,93 @@ To calculate the `x-signature` header:
    - **`TIMESTAMP`**: The current Unix epoch time in seconds matching the `x-timestamp` header (e.g., `1781254395`). Prevents replay attacks by restricting request validity to a 5-minute (±300 seconds) window.
    - **`NONCE`**: A unique, single-use random string matching the `x-nonce` header (e.g., `a4f3b26c-8e1d-4f7a-9a8b-3c2d1e0f9a8b`). Prevents replay attacks within the 5-minute validity window since duplicate nonces are rejected.
    - **`BODY_HASH`**: The SHA-256 hash in hexadecimal format of the alphabetically sorted and stringified JSON request body (e.g., `cb9c7be77e3848b53cf2c99a0e668e14620f3246ebc6df710bd8b4a233b47c0d`). If there is no request body, use the SHA-256 hash of an empty string (`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`). Guarantees that the payload body cannot be altered in transit.
-   - **`ORIGIN`**: The value of the browser `Origin` or `Referer` header (e.g., `https://app.sherymeet.com`). If not present (e.g., in server-to-server calls), use an empty string (`""`). Prevents cross-origin signature hijacking.
+   - **`ORIGIN`**: The server takes, in order: the `Origin` header; if absent, the full `Referer` header value; if both are absent, the origin of the URL the server received (e.g. `https://meet.example.com`). Because of that last fallback, signing with an empty string fails. **Always send an explicit `Origin` header from your backend and sign that same string** (e.g. `https://app.yourcompany.com`). If your key has allowed domains, this origin must match one of them.
 
 3. **Compute the Signature**:
    Sign the canonical payload with the plaintext `clientSecret` using **HMAC-SHA256** in hex format.
 
-#### Example Signature Code (Node.js)
+#### Example Signature Code (Node.js 18+)
 
 ```javascript
 const crypto = require("crypto");
 
-function generateHeaders({ method, host, path, query = "", body, apiKey, clientSecret }) {
-  const timestamp = Math.floor(Date.now() / 1000).toString();
-  const nonce = crypto.randomBytes(16).toString("hex");
-  const requestId = "client_" + crypto.randomBytes(8).toString("hex");
+const BASE_URL = process.env.SHERYMEET_BASE_URL; // e.g. https://meet.example.com
+const API_KEY = process.env.SHERYMEET_API_KEY;
+const CLIENT_SECRET = process.env.SHERYMEET_CLIENT_SECRET;
+// Must match one of your key's allowed domains, if it has any.
+const ORIGIN = process.env.SHERYMEET_ORIGIN; // e.g. https://app.yourcompany.com
 
-  // 1. Compute Body Hash
-  let bodyHash = crypto.createHash("sha256").update("").digest("hex");
-  if (body) {
-    // Basic key sorting for JSON bodies
-    const sortKeys = (obj) => {
-      if (typeof obj !== "object" || obj === null) return obj;
-      if (Array.isArray(obj)) return obj.map(sortKeys);
-      return Object.keys(obj)
-        .sort()
-        .reduce((acc, key) => {
-          acc[key] = sortKeys(obj[key]);
-          return acc;
-        }, {});
-    };
-    const canonicalBody = JSON.stringify(sortKeys(body));
-    bodyHash = crypto.createHash("sha256").update(canonicalBody, "utf8").digest("hex");
+const sha256 = (s) => crypto.createHash("sha256").update(s, "utf8").digest("hex");
+
+// Recursively sorts object keys (arrays keep their order).
+function canonicalJson(value) {
+  if (value === null || value === undefined) return "null";
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (typeof value === "object") {
+    return "{" + Object.keys(value).sort()
+      .map((k) => JSON.stringify(k) + ":" + canonicalJson(value[k]))
+      .join(",") + "}";
   }
+  return JSON.stringify(value);
+}
 
-  // 2. Build Payload
+// RFC 3986 encoding, keys and values sorted.
+const rfc3986 = (s) =>
+  encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+function canonicalQuery(params = {}) {
+  return Object.keys(params).sort()
+    .map((k) => `${rfc3986(k)}=${rfc3986(String(params[k]))}`)
+    .join("&");
+}
+
+async function sheryMeetRequest(method, path, { query, body } = {}) {
+  const url = new URL(path, BASE_URL);
+  if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const nonce = crypto.randomUUID();
+  const bodyText = body === undefined ? "" : JSON.stringify(body);
+  const bodyHash = sha256(body === undefined ? "" : canonicalJson(body));
+
   const payload = [
     method.toUpperCase(),
-    host,
-    path,
-    query,
+    url.host, // host[:port] exactly as sent in the Host header
+    url.pathname,
+    canonicalQuery(query),
     timestamp,
     nonce,
     bodyHash,
-    "", // Empty origin for server-to-server calls
+    ORIGIN,
   ].join("\n");
+  const signature = crypto.createHmac("sha256", CLIENT_SECRET).update(payload, "utf8").digest("hex");
 
-  // 3. Sign Payload
-  const signature = crypto.createHmac("sha256", clientSecret).update(payload, "utf8").digest("hex");
-
-  return {
-    "Content-Type": "application/json",
-    "x-request-id": requestId,
-    "x-api-key": apiKey,
-    "x-timestamp": timestamp,
-    "x-nonce": nonce,
-    "x-signature-version": "v1",
-    "x-signature": signature,
-  };
+  const res = await fetch(url, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Origin: ORIGIN,
+      "x-request-id": crypto.randomUUID(),
+      "x-api-key": API_KEY,
+      "x-timestamp": timestamp,
+      "x-nonce": nonce,
+      "x-signature-version": "v1",
+      "x-signature": signature,
+    },
+    body: body === undefined ? undefined : bodyText,
+  });
+  return { status: res.status, json: await res.json() };
 }
+
+// Examples
+// await sheryMeetRequest("POST", "/api/v1/webinars/create", { body: { passcode: "123456" } });
+// await sheryMeetRequest("GET", "/api/v1/webinars/01HXYZ.../registrants", { query: { email: "jane@example.com" } });
 ```
+
+Notes:
+
+- Use a fresh `x-nonce` and `x-timestamp` for every request, including retries. A reused nonce is rejected for 5 minutes.
+- The body you send must parse to the same JSON you hashed. Key order doesn't matter — the server sorts keys before hashing.
+- Requests must use HTTPS (plain HTTP is only accepted for `localhost`/`127.0.0.1`).
 
 ---
 
@@ -157,23 +202,32 @@ Every endpoint returns the same envelope:
 }
 ```
 
-On failure, `success` is `false`, `data` is `null`, and `errors` may carry field-level details. Request bodies are schema-validated; a malformed body returns `400`:
+On failure, `success` is `false`, `data` is `null`, and `errors` may carry field-level details. Errors raised by an endpoint itself look like this:
 
 ```json
 {
   "statusCode": 400,
-  "message": "Invalid request body",
+  "message": "Invalid or missing 'email' query parameter",
   "errors": [{ "field": "email", "message": "Invalid email address" }],
   "success": false,
   "data": null
 }
 ```
 
-Unexpected server failures return a generic message (internal details stay in server logs). Match on `statusCode`/`success`, not message text.
+Unexpected server failures return a generic message (internal details stay in server logs). Match on the HTTP status code, not message text.
+
+> [!IMPORTANT]
+> Requests rejected **before** reaching the endpoint — authentication, body validation and rate limiting — use a shorter shape without the envelope:
+>
+> ```json
+> { "error": "Invalid signature matching failed" }
+> ```
+>
+> Body validation adds an `errors` array: `{ "error": "Invalid request body", "errors": [{ "field": "email", "message": "Invalid email address" }] }`. Always check the HTTP status first, then read `message` or `error`.
 
 ### Rate Limits
 
-Each API key has three sliding windows (defaults: **20 req/10s** burst, **100 req/min**, **50,000 req/day**). Exceeding any window returns `429` with `Retry-After`. Successful responses include:
+Each API key has three sliding windows (defaults: **20 req/10s** burst, **100 req/min**, **50,000 req/day**; you can set other values when creating the key). Exceeding any window returns `429` with `Retry-After` and `{ "error": "Too Many Requests: burst limit exceeded" }` (or `minute` / `daily`). Successful responses include:
 
 | Header                  | Meaning                                      |
 | :---------------------- | :------------------------------------------- |
@@ -189,7 +243,11 @@ Sherymeet currently creates and manages **webinars** (a `ConferenceRoom` with `t
 
 ### 1. Create Webinar
 
-Creates the room, immediately generates a host access token, and returns a ready-to-use start link. Host identity for this token comes from your API client's own `name` (the label you gave it when running `pnpm create-client`) — there's no per-call host name/email for this endpoint.
+Creates the room, immediately generates a host access token, and returns a ready-to-use start link. The host's display name and the room's brand name both come from your API key's **name** — there's no per-call host name/email.
+
+**Billing:** for keys created in the dashboard, each call costs **1 coin** from the key owner's wallet. With no coins left the call fails with `402` (nothing is created). If the room can't be created, the coin is refunded. Keys provisioned with `pnpm create-client` are not billed.
+
+**Owner access:** if the key owner's account is moved back to the `user` role, their keys stop working for this endpoint (`403`).
 
 - **HTTP Method**: `POST`
 - **URL**: `/api/v1/webinars/create`
@@ -198,8 +256,9 @@ Creates the room, immediately generates a host access token, and returns a ready
 
 | Field         | Type      | Required | Description                                                                                                                             |
 | :------------ | :-------- | :------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
-| `passcode`    | `string`  | Yes      | Passcode participants must present when registering. Stored bcrypt-hashed.                                                              |
-| `isRecording` | `boolean` | No       | Requests cloud recording when the host starts the webinar. Silently ignored unless your API client has the `allowRecording` capability. |
+| `passcode`        | `string`  | Yes      | 1–128 characters. Stored bcrypt-hashed. Links built from API-issued tokens join without it; it's only checked if a link also carries `#password=...`. |
+| `isRecording`     | `boolean` | No       | Requests cloud recording when the host starts the webinar. Silently ignored unless your key has `allowRecording`.                                        |
+| `isTranscription` | `boolean` | No       | Requests transcription. Silently ignored unless your key has `allowTranscription`.                                                                       |
 
 ```json
 {
@@ -224,7 +283,15 @@ Creates the room, immediately generates a host access token, and returns a ready
 ```
 
 > [!NOTE]
-> `registrationUrl` is currently always an empty string — build your own registration link client-side as `${SHERYMEET_BASE_URL}/api/v1/webinars/{webinarId}/registrants` (a server-to-server call, signed the same as every other endpoint here) until this is wired up.
+> `registrationUrl` is always an empty string for now. To admit attendees, register each one from your backend with **Register for a Webinar** below and give them the join link built from their token.
+>
+> `startUrl` contains the host token (`roomAdmin`) — give it only to the host. Both `startUrl` and the token expire (2 hours by default), so create the webinar close to when it starts.
+
+#### Errors
+
+- `402` — not enough coins in the key owner's wallet
+- `403` — the key owner no longer has dashboard access
+- `500` — the webinar couldn't be created (your coin is refunded)
 
 ---
 
@@ -263,7 +330,7 @@ Returns the webinar's public status and configuration. Never returns the passcod
 
 ### 3. End Webinar
 
-Ends a webinar from your backend: transitions status to `"ended"`, stops any active recording, and destroys the LiveKit room.
+Ends a webinar from your backend: transitions status to `"ended"`, stops any active recording, and destroys the LiveKit room. Calling it on a webinar that has already ended succeeds and returns the room unchanged.
 
 - **HTTP Method**: `POST`
 - **URL**: `/api/v1/webinars/end`
@@ -284,7 +351,11 @@ Ends a webinar from your backend: transitions status to `"ended"`, stops any act
   "data": {
     "meet": {
       "roomId": "01HXYZ...",
-      "status": "ended"
+      "type": "webinar",
+      "status": "ended",
+      "isRecording": false,
+      "startedAt": "2026-07-11T12:00:00.000Z",
+      "endedAt": "2026-07-11T13:05:00.000Z"
     }
   },
   "message": "Meeting ended successfully.",
@@ -292,11 +363,17 @@ Ends a webinar from your backend: transitions status to `"ended"`, stops any act
 }
 ```
 
+`data.meet` is the stored room record; it may include more fields than shown. Rely only on the fields above.
+
+#### Errors
+
+- `404` — webinar not found
+
 ---
 
 ### 4. Register for a Webinar
 
-Registers an attendee and mints their personal LiveKit access token. Registration is unique per `(webinarId, email)` — registering the same email twice for the same webinar returns `409`.
+Registers an attendee and mints their personal access token (participant role, no moderator rights). Registration is unique per `(webinarId, email)` — registering the same email twice for the same webinar returns `409`; use **Get Registrant Details** to fetch the existing token instead. No passcode is needed.
 
 - **HTTP Method**: `POST`
 - **URL**: `/api/v1/webinars/:webinarId/registrants`
@@ -329,7 +406,10 @@ Registers an attendee and mints their personal LiveKit access token. Registratio
 }
 ```
 
-Build the attendee's join link yourself as `${SHERYMEET_BASE_URL}/meet/{webinarId}#token={token}` — this endpoint returns the bare token, not a full URL.
+This endpoint returns the bare token, not a URL. Either:
+
+- build a join link: `${SHERYMEET_BASE_URL}/meet/{webinarId}#token=${encodeURIComponent(token)}`, or
+- pass `webinarId` and `token` to the Embed SDK's `join()` (section 7).
 
 #### Errors
 
@@ -384,7 +464,7 @@ The `/api/server/*` endpoint below is called by the SheryMeet meeting page itsel
 
 ### 6. End Meeting (Server API)
 
-Ends a meeting: transitions status to `"ended"`, stops active recordings, and destroys the LiveKit room. Only a token carrying the `roomAdmin` grant (host/co-host) can end the meeting.
+Ends a meeting: transitions status to `"ended"`, stops active recordings, and destroys the LiveKit room. Only a token carrying the `roomAdmin` grant (host or co-host) can end the meeting.
 
 - **HTTP Method**: `POST`
 - **URL**: `/api/server/:sessionId/end`
@@ -428,6 +508,7 @@ Ends a meeting: transitions status to `"ended"`, stops active recordings, and de
    - The token from **Register for a Webinar** strictly limits the holder to publishing/subscribing as a regular participant.
 3. **Tokens live in the hash fragment** (`#token=...`) when building a join URL, never in query strings — hash fragments are not sent to servers, so they cannot leak through access logs, proxies, or `Referer` headers. Preserve the full URL including the fragment when passing links around.
 4. **Keep signing server-side**: the API key and secret must only ever live in your backend. Your frontend receives finished meeting links or tokens — it never talks to the SheryMeet client API directly.
+5. **Rotate on exposure**: if a secret may have leaked, rotate it from **Developers → API keys** right away. The old secret stops working immediately.
 
 ---
 
@@ -464,16 +545,25 @@ interface ApiErrorDetail {
 | 401  | `Request timestamp expired (drift limit exceeded)` | Timestamp more than ±5 minutes from server time                                        | Sync client clock, regenerate request                     |
 | 401  | `Invalid signature matching failed`                | HMAC signature doesn't match                                                           | Check signing algorithm, secret, and payload construction |
 | 403  | `HTTPS is required`                                | Request sent over HTTP in production                                                   | Use HTTPS                                                 |
-| 403  | `Origin domain not allowed`                        | Request origin not in client's `allowedDomains`                                        | Add domain to allowlist or check CORS                     |
+| 403  | `Origin domain not allowed`                        | Signed origin not in your key's allowed domains                                        | Send an `Origin` header matching an allowed domain        |
+| 401  | `Unauthorized: Replay attack detected or duplicate nonce` | `x-nonce` reused within 5 minutes                                               | Generate a new nonce for every request, including retries |
+
+#### Billing & Account Errors (402, 403)
+
+| Code | Error                                                   | Cause                                                       |
+| ---- | ------------------------------------------------------- | ----------------------------------------------------------- |
+| 402  | `Insufficient coins. You need 1 coin(s) to create a session. Current balance: N` | Key owner's wallet is empty (Create Webinar) |
+| 403  | `This API key's owner no longer has dashboard access`   | Key owner's account was moved back to the `user` role       |
 
 #### Validation Errors (400)
 
 | Code | Error                                     | Cause                                                              |
 | ---- | ----------------------------------------- | ------------------------------------------------------------------ |
 | 400  | `Invalid request body`                    | JSON body fails schema validation (see `errors` array for details) |
+| 400  | `Request body must be valid JSON`         | Body isn't parseable JSON                                          |
 | 400  | `Webinar ID is required`                  | Missing webinar ID in path or body                                 |
 | 400  | `Room ID is required`                     | Missing room ID                                                    |
-| 400  | `Email query parameter is required`       | Missing `?email=` for registrant lookup                            |
+| 400  | `Invalid or missing 'email' query parameter` | Missing or invalid `?email=` for registrant lookup              |
 | 400  | `Webinar already ended`                   | Attempting to register for ended webinar                           |
 | 400  | `Slow mode seconds must be from 0 to 300` | Invalid slow mode value                                            |
 | 400  | `A boolean chatEnabled field is required` | Invalid chat lock request body                                     |
@@ -518,7 +608,7 @@ interface ApiErrorDetail {
 
 | Code | Error                        | Cause                                            |
 | ---- | ---------------------------- | ------------------------------------------------ |
-| 429  | `Too many requests`          | Exceeded rate limit (check `Retry-After` header) |
+| 429  | `Too Many Requests: burst limit exceeded` (or `minute` / `daily`) | API key rate limit exceeded (check `Retry-After`) |
 | 429  | `Too many slow mode changes` | Action rate limit exceeded                       |
 | 429  | `Too many chat changes`      | Action rate limit exceeded                       |
 
@@ -534,6 +624,12 @@ interface ApiErrorDetail {
 | 500  | `Failed to start meeting`                          | Meeting start error         |
 | 500  | `Could not create participant`                     | Participant creation failed |
 
+#### Service Unavailable (503)
+
+| Code | Error                             | Cause                                                  |
+| ---- | --------------------------------- | ------------------------------------------------------ |
+| 503  | `Service temporarily unavailable` | SheryMeet's cache (Redis) is unreachable; retry later |
+
 ### Example Error Handling (JavaScript)
 
 ```javascript
@@ -541,8 +637,10 @@ async function callSheryMeetAPI(endpoint, options) {
   const response = await fetch(endpoint, options);
   const data = await response.json();
 
-  if (!data.success) {
-    switch (data.statusCode) {
+  if (!response.ok) {
+    // Endpoint errors use data.message; auth/validation/rate-limit rejections use data.error.
+    data.message = data.message || data.error || "Request failed";
+    switch (response.status) {
       case 400:
         // Validation error — check data.errors for field details
         if (data.errors?.length) {
@@ -555,7 +653,7 @@ async function callSheryMeetAPI(endpoint, options) {
       case 401:
         // Auth error — token expired, invalid signature, etc.
         if (data.message.includes("timestamp")) {
-          // Clock drift — retry with fresh timestamp
+          // Clock drift — re-sign with a fresh timestamp and nonce
           return retryWithFreshTimestamp();
         }
         throw new AuthError(data.message);
@@ -568,12 +666,16 @@ async function callSheryMeetAPI(endpoint, options) {
         // Not found
         throw new NotFoundError(data.message);
 
+      case 402:
+        // Out of coins — top up the key owner's wallet
+        throw new BillingError(data.message);
+
       case 409:
         // Conflict — duplicate or concurrent update
         if (data.message.includes("retry")) {
-          // Transient conflict — safe to retry
+          // Transient conflict — wait, then re-sign (new nonce) and retry
           await sleep(500);
-          return callSheryMeetAPI(endpoint, options);
+          return retryWithFreshTimestamp();
         }
         throw new ConflictError(data.message);
 
@@ -627,7 +729,7 @@ When loaded via script tag, `SheryMeet` is available as a global variable.
 #### ESM / TypeScript
 
 ```typescript
-import { SheryMeet } from "@sheryians/shery-meet-sdk";
+import { SheryMeet } from "sherymeet-sdk";
 
 // Initialize the SDK
 const meet = new SheryMeet({
@@ -636,7 +738,8 @@ const meet = new SheryMeet({
   debug: false, // Enable console logging for debugging
 });
 
-// Join a meeting (token comes from your backend via the Register API)
+// Join a meeting. Attendees: token from Register for a Webinar.
+// Host: the token inside startUrl (after #token=, URL-decoded).
 await meet.join("room-id", {
   token: "eyJhbGciOi...", // JWT token from registration
   username: "Jane Doe",
@@ -691,7 +794,7 @@ meet.destroy();
 
 | Option         | Type      | Required | Description                                |
 | :------------- | :-------- | :------- | :----------------------------------------- |
-| `token`        | `string`  | Yes      | JWT token from your backend (via Register) |
+| `token`        | `string`  | Yes      | Token from your backend: a registrant's `token`, or the host token from `startUrl` |
 | `username`     | `string`  | Yes      | Display name for the participant           |
 | `email`        | `string`  | No       | Participant's email address                |
 | `audioEnabled` | `boolean` | No       | Start with microphone on (default: true)   |
@@ -824,7 +927,7 @@ type LayoutMode = "grid" | "spotlight" | "sidebar" | "presenter" | "content-firs
 ### Complete Example
 
 ```typescript
-import { SheryMeet, type EmbedParticipant } from "@sheryians/shery-meet-sdk";
+import { SheryMeet, type EmbedParticipant } from "sherymeet-sdk";
 
 // Your backend should call the SheryMeet API to register and get a token
 async function getTokenFromBackend(roomId: string, user: { name: string; email: string }) {
@@ -894,6 +997,6 @@ document.getElementById("leave-btn")?.addEventListener("click", () => {
 
 ### Security Notes
 
-1. **Tokens come from your backend**: Never expose your API key or client secret to the frontend. The SDK only needs the JWT token obtained via the Register API endpoint.
+1. **Tokens come from your backend**: Never expose your API key or client secret to the frontend. The SDK only needs a token: an attendee's from Register for a Webinar, or the host's from `startUrl`.
 2. **Tokens expire**: LiveKit tokens expire based on server policy (2 hours by default). Request fresh tokens when users join, don't cache them long-term.
 3. **One token per session**: Each token is tied to a specific room and participant. Generate a new token for each join attempt

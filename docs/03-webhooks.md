@@ -1,8 +1,8 @@
-# LiveKit Webhooks in SheryMeet
+# LiveKit Webhooks in OpenMeet
 
 ## Overview
 
-LiveKit sends webhooks to notify your application about events happening on the server. SheryMeet uses webhooks primarily for tracking recording (egress) status.
+LiveKit sends webhooks to notify your application about events happening on the server. OpenMeet uses webhooks primarily for tracking recording (egress) status.
 
 ## Webhook Endpoint
 
@@ -14,7 +14,7 @@ This endpoint receives all LiveKit webhook events and processes them accordingly
 
 ## Webhook Security
 
-LiveKit signs all webhook payloads using your API secret. SheryMeet verifies these signatures to ensure webhooks are authentic:
+LiveKit signs all webhook payloads using your API secret. OpenMeet verifies these signatures to ensure webhooks are authentic:
 
 ```typescript
 // src/app/api/webhooks/livekit/route.ts
@@ -31,29 +31,29 @@ LiveKit sends various event types:
 
 ### Room Events
 
-| Event           | Description        | SheryMeet Usage |
-| --------------- | ------------------ | --------------- |
-| `room_started`  | A room was created | Logged only     |
-| `room_finished` | A room was closed  | Logged only     |
+| Event           | Description        | OpenMeet Usage |
+| --------------- | ------------------ | -------------- |
+| `room_started`  | A room was created | Logged only    |
+| `room_finished` | A room was closed  | Logged only    |
 
 ### Participant Events
 
-| Event                            | Description       | SheryMeet Usage |
-| -------------------------------- | ----------------- | --------------- |
-| `participant_joined`             | Someone joined    | Logged only     |
-| `participant_left`               | Someone left      | Logged only     |
-| `participant_connection_aborted` | Connection failed | Logged only     |
+| Event                            | Description       | OpenMeet Usage |
+| -------------------------------- | ----------------- | -------------- |
+| `participant_joined`             | Someone joined    | Logged only    |
+| `participant_left`               | Someone left      | Logged only    |
+| `participant_connection_aborted` | Connection failed | Logged only    |
 
 ### Track Events
 
-| Event               | Description           | SheryMeet Usage |
-| ------------------- | --------------------- | --------------- |
-| `track_published`   | Media track published | Logged only     |
-| `track_unpublished` | Media track removed   | Logged only     |
+| Event               | Description           | OpenMeet Usage |
+| ------------------- | --------------------- | -------------- |
+| `track_published`   | Media track published | Logged only    |
+| `track_unpublished` | Media track removed   | Logged only    |
 
 ### Egress Events (Recording)
 
-| Event            | Description                | SheryMeet Usage             |
+| Event            | Description                | OpenMeet Usage              |
 | ---------------- | -------------------------- | --------------------------- |
 | `egress_started` | Recording started          | Update recording status     |
 | `egress_updated` | Recording status changed   | Update recording status     |
@@ -61,10 +61,10 @@ LiveKit sends various event types:
 
 ### Ingress Events
 
-| Event             | Description             | SheryMeet Usage |
-| ----------------- | ----------------------- | --------------- |
-| `ingress_started` | External stream started | Not used        |
-| `ingress_ended`   | External stream ended   | Not used        |
+| Event             | Description             | OpenMeet Usage |
+| ----------------- | ----------------------- | -------------- |
+| `ingress_started` | External stream started | Not used       |
+| `ingress_ended`   | External stream ended   | Not used       |
 
 ## Webhook Processing Flow
 
@@ -102,7 +102,7 @@ LiveKit sends various event types:
 
 ## Egress Webhook Handling
 
-The primary webhook processing in SheryMeet handles egress (recording) events:
+The primary webhook processing in OpenMeet handles egress (recording) events:
 
 ```typescript
 // Egress status codes
@@ -120,7 +120,7 @@ enum EgressStatus {
 ### Status Mapping
 
 ```typescript
-// LiveKit status → SheryMeet RecordingStatus
+// LiveKit status → OpenMeet RecordingStatus
 0 (STARTING)  → RecordingStatus.STARTING
 1 (ACTIVE)    → RecordingStatus.RECORDING
 2 (ENDING)    → RecordingStatus.ENDING
@@ -131,7 +131,7 @@ enum EgressStatus {
 
 ### Data Extracted from Webhooks
 
-When a recording completes, SheryMeet extracts:
+When a recording completes, OpenMeet extracts:
 
 | Field          | Description                                   |
 | -------------- | --------------------------------------------- |
@@ -173,7 +173,7 @@ When a recording completes, SheryMeet extracts:
     "fileResults": [
       {
         "filename": "recordings/01HQXYZ123ABC/2024-01-15T10-00-00.mp4",
-        "location": "s3://sherymeet-recordings/recordings/01HQXYZ123ABC/2024-01-15T10-00-00.mp4",
+        "location": "s3://openmeet-recordings/recordings/01HQXYZ123ABC/2024-01-15T10-00-00.mp4",
         "size": 157286400
       }
     ]

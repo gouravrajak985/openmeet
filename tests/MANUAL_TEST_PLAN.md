@@ -50,7 +50,7 @@ Promote the second account to co-host **while the meeting is running** and don't
 
 ## 6. Theme
 
-- [ ] The pre-join page, meeting room, panels, gate pages and exit pages use the dark gray and blue SheryMeet colors.
+- [ ] The pre-join page, meeting room, panels, gate pages and exit pages use the dark gray and blue OpenMeet colors.
 - [ ] Buttons, toasts, the chat and the participants panel are readable; no blue is left anywhere.
 - [ ] Red end and mute controls are still clearly red.
 

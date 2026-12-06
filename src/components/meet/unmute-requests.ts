@@ -1,7 +1,7 @@
 import type { Room, RemoteParticipant } from "livekit-client";
 import { canParticipantUseMicrophone, isCoHostOrAbove } from "./participant-permissions";
 
-const REQUEST_UNMUTE = "sherymeet.request-unmute";
+const REQUEST_UNMUTE = "openmeet.request-unmute";
 
 export function requestParticipantUnmute(room: Room, identity: string): Promise<string> {
   return room.localParticipant.performRpc({

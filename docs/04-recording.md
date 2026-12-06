@@ -1,8 +1,8 @@
-# Recording in SheryMeet
+# Recording in OpenMeet
 
 ## Overview
 
-SheryMeet provides meeting recording functionality using LiveKit's Egress feature. Recordings are stored in AWS S3 and tracked in MongoDB.
+OpenMeet provides meeting recording functionality using LiveKit's Egress feature. Recordings are stored in AWS S3 and tracked in MongoDB.
 
 ## Recording Architecture
 
@@ -12,7 +12,7 @@ SheryMeet provides meeting recording functionality using LiveKit's Egress featur
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
 │  ┌──────────┐     1. Start      ┌──────────┐                    │
-│  │   Host   │──────Recording────►│ SheryMeet│                    │
+│  │   Host   │──────Recording────►│ OpenMeet │                    │
 │  │  Client  │                   │   API    │                    │
 │  └──────────┘                   └────┬─────┘                    │
 │                                      │                          │
@@ -36,7 +36,7 @@ SheryMeet provides meeting recording functionality using LiveKit's Egress featur
 │                        │                       │                │
 │                        ▼                       ▼                │
 │                   ┌──────────┐           ┌──────────┐           │
-│                   │   AWS    │           │ SheryMeet│           │
+│                   │   AWS    │           │ OpenMeet │           │
 │                   │    S3    │           │ Webhook  │           │
 │                   └──────────┘           └────┬─────┘           │
 │                                               │                 │
@@ -276,7 +276,7 @@ Required environment variables:
 ```env
 AWS_ACCESS_KEY_ID=your-access-key
 AWS_SECRET_ACCESS_KEY=your-secret-key
-AWS_S3_BUCKET_NAME=sherymeet-recordings
+AWS_S3_BUCKET_NAME=openmeet-recordings
 AWS_S3_REGION=us-east-1
 ```
 
@@ -289,7 +289,7 @@ AWS_S3_REGION=us-east-1
     {
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:PutObjectAcl"],
-      "Resource": "arn:aws:s3:::sherymeet-recordings/*"
+      "Resource": "arn:aws:s3:::openmeet-recordings/*"
     }
   ]
 }
@@ -297,7 +297,7 @@ AWS_S3_REGION=us-east-1
 
 ## Atomic Operations
 
-SheryMeet uses atomic MongoDB operations to prevent race conditions:
+OpenMeet uses atomic MongoDB operations to prevent race conditions:
 
 ```typescript
 // Atomic check: only allow if isRecording is false

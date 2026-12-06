@@ -65,7 +65,7 @@ vim config.sh
 
 | Variable       | Description               | Example       |
 | -------------- | ------------------------- | ------------- |
-| `PROJECT_NAME` | Unique project identifier | `sherymeet` |
+| `PROJECT_NAME` | Unique project identifier | `openmeet`    |
 | `ENVIRONMENT`  | Deployment environment    | `production`  |
 | `AWS_REGION`   | AWS region                | `ap-south-2`  |
 | `DOMAIN_NAME`  | Your domain               | `avirrav.com` |

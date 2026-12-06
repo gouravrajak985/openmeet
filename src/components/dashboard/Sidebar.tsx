@@ -6,7 +6,7 @@ import type { UserRole } from "@/server/models/user-model";
 export type DashboardTab =
   "meetings" | "webinars" | "api-keys" | "recordings" | "overview" | "users";
 
-export const DASHBOARD_TAB_STORAGE_KEY = "sherymeet:dashboard:lastTab";
+export const DASHBOARD_TAB_STORAGE_KEY = "openmeet:dashboard:lastTab";
 
 export const DASHBOARD_TABS: DashboardTab[] = [
   "meetings",

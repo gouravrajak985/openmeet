@@ -1,15 +1,15 @@
 /**
- * SheryMeet Embed SDK Types
+ * OpenMeet Embed SDK Types
  */
 
 // ============================================
 // Configuration
 // ============================================
 
-export interface SheryMeetOptions {
+export interface OpenMeetOptions {
   /** Container element or CSS selector */
   container: string | HTMLElement;
-  /** Base URL of the SheryMeet server (required) */
+  /** Base URL of the OpenMeet server (required) */
   baseUrl: string;
   /** Enable debug logging */
   debug?: boolean;

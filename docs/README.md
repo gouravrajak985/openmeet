@@ -1,25 +1,25 @@
-# SheryMeet Documentation
+# OpenMeet Documentation
 
-SheryMeet is a secure, high-quality video conferencing platform built on top of LiveKit. This documentation covers the complete infrastructure, explaining how all components work together.
+OpenMeet is a secure, high-quality video conferencing platform built on top of LiveKit. This documentation covers the complete infrastructure, explaining how all components work together.
 
 ## Documentation Index
 
 ### Core Concepts
 
-1. **[What is LiveKit](./01-what-is-livekit.md)** - Introduction to LiveKit and why SheryMeet uses it
+1. **[What is LiveKit](./01-what-is-livekit.md)** - Introduction to LiveKit and why OpenMeet uses it
 2. **[Ingress and Egress](./02-ingress-egress.md)** - Understanding media input/output in LiveKit
-3. **[Webhooks](./03-webhooks.md)** - How LiveKit webhooks work and how SheryMeet handles them
+3. **[Webhooks](./03-webhooks.md)** - How LiveKit webhooks work and how OpenMeet handles them
 4. **[Recording](./04-recording.md)** - How meeting recording works with LiveKit Egress and S3
 
 ### SDK Integration
 
 5. **[LiveKit SDKs](./05-livekit-sdks.md)** - Overview of LiveKit client and server SDKs
-6. **[SDK Integration](./06-sdk-integration.md)** - How SheryMeet integrates with LiveKit SDKs
+6. **[SDK Integration](./06-sdk-integration.md)** - How OpenMeet integrates with LiveKit SDKs
 
-### SheryMeet Architecture
+### OpenMeet Architecture
 
 7. **[Architecture Overview](./07-architecture.md)** - Complete system architecture
-8. **[API Reference](./08-api-reference.md)** - All SheryMeet API endpoints explained
+8. **[API Reference](./08-api-reference.md)** - All OpenMeet API endpoints explained
 9. **[Client Hooks](./09-client-hooks.md)** - React hooks for media and room management
 10. **[State Management](./10-state-management.md)** - Zustand store and meeting state
 
@@ -31,7 +31,7 @@ SheryMeet is a secure, high-quality video conferencing platform built on top of 
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         SheryMeet                                │
+│                         OpenMeet                                 │
 ├─────────────────────────────────────────────────────────────────┤
 │  ┌─────────────┐    ┌─────────────┐    ┌─────────────────────┐  │
 │  │  Next.js    │    │   LiveKit   │    │      MongoDB        │  │

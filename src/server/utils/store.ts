@@ -3,7 +3,7 @@ import { logger } from "./logger";
 import { config } from "./config";
 
 /** Prefix for all Redis keys to avoid collisions with other apps sharing the same Redis. */
-export const REDIS_KEY_PREFIX = "sherymeet:";
+export const REDIS_KEY_PREFIX = "openmeet:";
 
 /** Custom error for Redis failures - surfaces as 503 Service Unavailable in API responses. */
 export class RedisError extends Error {

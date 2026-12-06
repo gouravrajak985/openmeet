@@ -5,7 +5,7 @@
 # EDIT THESE VALUES
 # ============================================================================
 
-export PROJECT_NAME="sherymeet"
+export PROJECT_NAME="openmeet"
 export ENVIRONMENT="production"
 export AWS_REGION="ap-south-2"
 export DOMAIN_NAME="avirrav.com"
@@ -19,7 +19,7 @@ export PRIVATE_SUBNET_2_CIDR="10.0.11.0/24"
 
 # Instance types
 # c6i.large (2 vCPU, 4 GB, 0.78 Gbps baseline, ~$0.085/h): load-tested with node-load
-# routing (sherymeet-sfu 57d6f406): a 1,000-viewer webinar with 3 students on camera
+# routing (openmeet-sfu 57d6f406): a 1,000-viewer webinar with 3 students on camera
 # runs on 6 nodes at 50-59% CPU, and on 5 at ~70% after losing one. Was 2x c6i.2xlarge.
 export SFU_INSTANCE_TYPE="c6i.large"
 export INGRESS_INSTANCE_TYPE="m6i.2xlarge"
@@ -64,7 +64,7 @@ export EGRESS_MAX=5
 # Empty = webhooks off. No limit on the count.
 # Example: export WEBHOOK_URLS="https://api.example.com/api/webhooks/webhooks/sfu https://hooks.example.com/lk"
 # After changing: run update-sfu-config, then rolling-refresh sfu (zero downtime).
-export WEBHOOK_URLS="https://api.openmeet.avirrav.com/api/webhooks/sfu https://lodging-explosion-courts-besides.trycloudflare.com/api/webhooks/sfu https://sherymeet.pugly.in/api/webhooks/livekit"
+export WEBHOOK_URLS="https://api.openmeet.avirrav.com/api/webhooks/sfu https://lodging-explosion-courts-besides.trycloudflare.com/api/webhooks/sfu https://openmeet.pugly.in/api/webhooks/livekit"
 
 # ============================================================================
 # AUTO-GENERATED NAMES (don't edit)
@@ -94,7 +94,7 @@ export EGRESS_DOMAIN="egress.${DOMAIN_NAME}"
 # The network reuses the existing Hyderabad VPC (vpc-04d03167204de5c6e, formerly "my-vpc").
 # Its pre-existing IGW, public subnets and main route table were re-tagged to the names
 # below; live LiveKit/Redis/app servers run in the public-1 subnet.
-export VPC_NAME="sherymeetvpc"
+export VPC_NAME="openmeetvpc"
 export IGW_NAME="${NAME_PREFIX}-igw"
 export NAT_NAME="${NAME_PREFIX}-nat"
 export NAT_EIP_NAME="${NAME_PREFIX}-nat-eip"
@@ -149,9 +149,9 @@ export INGRESS_ECR_REPO="${NAME_PREFIX}-ingress"
 export EGRESS_ECR_REPO="${NAME_PREFIX}-egress"
 
 # Source Code Paths (relative to infra/scripts)
-export SFU_SRC_PATH="../../../sherymeet-sfu"   # the SFU fork repo, next to this repo
-export INGRESS_SRC_PATH="../../../sherymeet-ingress"   # ingress fork repo, next to this repo
-export EGRESS_SRC_PATH="../../../sherymeet-egress"     # egress fork repo, next to this repo
+export SFU_SRC_PATH="../../../openmeet-sfu"   # the SFU fork repo, next to this repo
+export INGRESS_SRC_PATH="../../../openmeet-ingress"   # ingress fork repo, next to this repo
+export EGRESS_SRC_PATH="../../../openmeet-egress"     # egress fork repo, next to this repo
 
 # ============================================================================
 # HELPER FUNCTIONS

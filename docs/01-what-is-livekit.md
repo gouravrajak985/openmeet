@@ -4,7 +4,7 @@
 
 LiveKit is an open-source, real-time communication platform that provides the infrastructure for building video, audio, and data applications. It handles all the complexity of WebRTC, making it easier to build production-quality video conferencing applications.
 
-## Why SheryMeet Uses LiveKit
+## Why OpenMeet Uses LiveKit
 
 ### 1. WebRTC Complexity Abstraction
 
@@ -43,9 +43,9 @@ Traditional P2P (Mesh):          LiveKit SFU:
                                                   └───┘
 ```
 
-### 3. Key Features Used by SheryMeet
+### 3. Key Features Used by OpenMeet
 
-| Feature                  | SheryMeet Usage                                |
+| Feature                  | OpenMeet Usage                                 |
 | ------------------------ | ---------------------------------------------- |
 | **Room Management**      | Create/delete meeting rooms                    |
 | **Token Authentication** | JWT-based participant authentication           |
@@ -85,7 +85,7 @@ Traditional P2P (Mesh):          LiveKit SFU:
 
 A Room is a virtual space where participants meet. Each room has:
 
-- A unique name (roomId in SheryMeet)
+- A unique name (roomId in OpenMeet)
 - Metadata (JSON for custom data)
 - Configuration (max participants, empty timeout)
 
@@ -127,9 +127,9 @@ Reliable messaging between participants:
 | Recording     | Built-in Egress | Add-on     | Built-in   |
 | React SDK     | Official        | Community  | Official   |
 
-## Configuration in SheryMeet
+## Configuration in OpenMeet
 
-SheryMeet connects to LiveKit using environment variables:
+OpenMeet connects to LiveKit using environment variables:
 
 ```env
 # LiveKit Server URL (WebSocket)

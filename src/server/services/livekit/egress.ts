@@ -27,7 +27,7 @@ export async function startRoomRecording(
 
   logger.info(`Starting room composite egress for room ${roomId} with default template`);
 
-  // RoomCompositeEgress with the egress image's own template (sherymeet-egress/template-default)
+  // RoomCompositeEgress with the egress image's own template (openmeet-egress/template-default)
   // Layout from RECORDING_LAYOUT: "pip" (default), "grid", "speaker", "single-speaker" (+ "-light")
   const egressInfo = await client.startRoomCompositeEgress(
     roomId,
@@ -45,7 +45,7 @@ export async function startRoomRecording(
     }),
     {
       layout: config.RECORDING_LAYOUT,
-      // The recorder (sherymeet-egress) saves files in constant-quality mode:
+      // The recorder (openmeet-egress) saves files in constant-quality mode:
       // a still slide costs almost nothing, motion gets more bits. videoBitrate
       // is only the cap for heavy motion. About 200-350 MB per 2-hour class.
       // Speech needs no more than 64 kbps audio.

@@ -1,14 +1,14 @@
-# SheryMeet Client Integration API Documentation
+# OpenMeet Client Integration API Documentation
 
-This document describes how client applications authenticate and interact with SheryMeet's private HTTP API endpoints.
+This document describes how client applications authenticate and interact with OpenMeet's private HTTP API endpoints.
 
 ---
 
 ## 1. Getting API Credentials
 
-API keys are created self-service from the SheryMeet dashboard:
+API keys are created self-service from the OpenMeet dashboard:
 
-1. Sign in at `${SHERYMEET_BASE_URL}/dashboard` with Google. New accounts start with the `user` role, which has no dashboard access; an admin must promote your account to `client` (or `admin`) first.
+1. Sign in at `${OPENMEET_BASE_URL}/dashboard` with Google. New accounts start with the `user` role, which has no dashboard access; an admin must promote your account to `client` (or `admin`) first.
 2. Open **Developers → API keys** and create a key. Give it a **name** (max 100 characters) — this name is used as the host's display name and as the brand name shown in the room. Optionally set **allowed domains** (max 20) and custom rate limits.
 3. The dashboard shows the **API key** (`x-api-key`) and the **client secret** once. Copy the secret immediately; it is stored encrypted and can never be shown again.
 
@@ -17,30 +17,30 @@ Managing keys:
 - **Rotate** issues a new secret for the same API key. Rotation from the dashboard is a hard cutover: the old secret stops working immediately, so deploy the new secret right after rotating.
 - **Revoke** disables the key permanently.
 - Key settings (name, domains, limits) can't be edited after creation — create a new key instead.
-- Recording and transcription (`allowRecording` / `allowTranscription`) are off for every dashboard-created key. Ask a SheryMeet admin to enable them for your key.
+- Recording and transcription (`allowRecording` / `allowTranscription`) are off for every dashboard-created key. Ask an OpenMeet admin to enable them for your key.
 
 Operators running their own deployment can still provision a key from the command line with `pnpm create-client` (`scripts/create-client.ts`). Keys created that way have no dashboard owner and are not billed in coins.
 
 Before calling the APIs, the client must configure the following environment variables in their backend service's `.env` configuration file:
 
 ```env
-# SheryMeet Integration Credentials
-SHERYMEET_API_KEY=sm_live_your_actual_api_key_here
-SHERYMEET_CLIENT_SECRET=sm_sec_your_actual_plaintext_secret_here
+# OpenMeet Integration Credentials
+OPENMEET_API_KEY=sm_live_your_actual_api_key_here
+OPENMEET_CLIENT_SECRET=sm_sec_your_actual_plaintext_secret_here
 
-# SheryMeet API Base URL
+# OpenMeet API Base URL
 # Development URL: http://localhost:3000
 # Production URL:  https://your-backend-domain.com
-SHERYMEET_BASE_URL=http://localhost:3000
+OPENMEET_BASE_URL=http://localhost:3000
 
 # The Origin your backend sends and signs with.
 # Must match one of the key's allowed domains, if it has any.
-SHERYMEET_ORIGIN=https://app.yourcompany.com
+OPENMEET_ORIGIN=https://app.yourcompany.com
 ```
 
 > [!IMPORTANT]
-> All endpoints documented below are relative to your configured `SHERYMEET_BASE_URL`. For example, `POST /api/v1/webinars/create` maps to `${SHERYMEET_BASE_URL}/api/v1/webinars/create`.
-> Never leak `SHERYMEET_CLIENT_SECRET` to frontend client code.
+> All endpoints documented below are relative to your configured `OPENMEET_BASE_URL`. For example, `POST /api/v1/webinars/create` maps to `${OPENMEET_BASE_URL}/api/v1/webinars/create`.
+> Never leak `OPENMEET_CLIENT_SECRET` to frontend client code.
 
 ---
 
@@ -93,7 +93,7 @@ To calculate the `x-signature` header:
 
    #### Canonical Payload Fields Breakdown:
    - **`HTTP_METHOD`**: The uppercase name of the HTTP action being performed (e.g., `POST`, `GET`). Binds the signature to a specific HTTP verb to prevent replaying a safe GET request as a state-changing POST/DELETE request.
-   - **`HOST`**: The hostname of the target server (e.g., `api.sherymeet.com` or `localhost:3000`). Prevents request redirection and DNS-rebinding attacks.
+   - **`HOST`**: The hostname of the target server (e.g., `api.openmeet.example.com` or `localhost:3000`). Prevents request redirection and DNS-rebinding attacks.
    - **`PATH`**: The absolute URL path of the request starting with `/` (e.g., `/api/v1/webinars/create`). Binds the signature to a specific endpoint so a signature for one route cannot be reused for another.
    - **`CANONICAL_QUERY_STRING`**: Alphabetically sorted and URL-encoded query parameters (e.g., `email=jane%40example.com`). If no parameters exist, use an empty string (`""`). Prevents parameters from being injected or altered.
    - **`TIMESTAMP`**: The current Unix epoch time in seconds matching the `x-timestamp` header (e.g., `1781254395`). Prevents replay attacks by restricting request validity to a 5-minute (±300 seconds) window.
@@ -109,11 +109,11 @@ To calculate the `x-signature` header:
 ```javascript
 const crypto = require("crypto");
 
-const BASE_URL = process.env.SHERYMEET_BASE_URL; // e.g. https://meet.example.com
-const API_KEY = process.env.SHERYMEET_API_KEY;
-const CLIENT_SECRET = process.env.SHERYMEET_CLIENT_SECRET;
+const BASE_URL = process.env.OPENMEET_BASE_URL; // e.g. https://meet.example.com
+const API_KEY = process.env.OPENMEET_API_KEY;
+const CLIENT_SECRET = process.env.OPENMEET_CLIENT_SECRET;
 // Must match one of your key's allowed domains, if it has any.
-const ORIGIN = process.env.SHERYMEET_ORIGIN; // e.g. https://app.yourcompany.com
+const ORIGIN = process.env.OPENMEET_ORIGIN; // e.g. https://app.yourcompany.com
 
 const sha256 = (s) => crypto.createHash("sha256").update(s, "utf8").digest("hex");
 
@@ -122,23 +122,32 @@ function canonicalJson(value) {
   if (value === null || value === undefined) return "null";
   if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
   if (typeof value === "object") {
-    return "{" + Object.keys(value).sort()
-      .map((k) => JSON.stringify(k) + ":" + canonicalJson(value[k]))
-      .join(",") + "}";
+    return (
+      "{" +
+      Object.keys(value)
+        .sort()
+        .map((k) => JSON.stringify(k) + ":" + canonicalJson(value[k]))
+        .join(",") +
+      "}"
+    );
   }
   return JSON.stringify(value);
 }
 
 // RFC 3986 encoding, keys and values sorted.
 const rfc3986 = (s) =>
-  encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  encodeURIComponent(s).replace(
+    /[!'()*]/g,
+    (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+  );
 function canonicalQuery(params = {}) {
-  return Object.keys(params).sort()
+  return Object.keys(params)
+    .sort()
     .map((k) => `${rfc3986(k)}=${rfc3986(String(params[k]))}`)
     .join("&");
 }
 
-async function sheryMeetRequest(method, path, { query, body } = {}) {
+async function openMeetRequest(method, path, { query, body } = {}) {
   const url = new URL(path, BASE_URL);
   if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
 
@@ -157,7 +166,10 @@ async function sheryMeetRequest(method, path, { query, body } = {}) {
     bodyHash,
     ORIGIN,
   ].join("\n");
-  const signature = crypto.createHmac("sha256", CLIENT_SECRET).update(payload, "utf8").digest("hex");
+  const signature = crypto
+    .createHmac("sha256", CLIENT_SECRET)
+    .update(payload, "utf8")
+    .digest("hex");
 
   const res = await fetch(url, {
     method,
@@ -177,8 +189,8 @@ async function sheryMeetRequest(method, path, { query, body } = {}) {
 }
 
 // Examples
-// await sheryMeetRequest("POST", "/api/v1/webinars/create", { body: { passcode: "123456" } });
-// await sheryMeetRequest("GET", "/api/v1/webinars/01HXYZ.../registrants", { query: { email: "jane@example.com" } });
+// await openMeetRequest("POST", "/api/v1/webinars/create", { body: { passcode: "123456" } });
+// await openMeetRequest("GET", "/api/v1/webinars/01HXYZ.../registrants", { query: { email: "jane@example.com" } });
 ```
 
 Notes:
@@ -239,7 +251,7 @@ Each API key has three sliding windows (defaults: **20 req/10s** burst, **100 re
 
 ## 3. API Reference
 
-Sherymeet currently creates and manages **webinars** (a `ConferenceRoom` with `type: "webinar"`) — there's no separate "instant meeting" creation endpoint at this time; every room created through this API is a webinar.
+OpenMeet currently creates and manages **webinars** (a `ConferenceRoom` with `type: "webinar"`) — there's no separate "instant meeting" creation endpoint at this time; every room created through this API is a webinar.
 
 ### 1. Create Webinar
 
@@ -254,11 +266,11 @@ Creates the room, immediately generates a host access token, and returns a ready
 
 #### Request Body
 
-| Field         | Type      | Required | Description                                                                                                                             |
-| :------------ | :-------- | :------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| Field             | Type      | Required | Description                                                                                                                                           |
+| :---------------- | :-------- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `passcode`        | `string`  | Yes      | 1–128 characters. Stored bcrypt-hashed. Links built from API-issued tokens join without it; it's only checked if a link also carries `#password=...`. |
-| `isRecording`     | `boolean` | No       | Requests cloud recording when the host starts the webinar. Silently ignored unless your key has `allowRecording`.                                        |
-| `isTranscription` | `boolean` | No       | Requests transcription. Silently ignored unless your key has `allowTranscription`.                                                                       |
+| `isRecording`     | `boolean` | No       | Requests cloud recording when the host starts the webinar. Silently ignored unless your key has `allowRecording`.                                     |
+| `isTranscription` | `boolean` | No       | Requests transcription. Silently ignored unless your key has `allowTranscription`.                                                                    |
 
 ```json
 {
@@ -414,7 +426,7 @@ Registers an attendee and mints their personal access token (participant role, n
 
 This endpoint returns the bare token, not a URL. Either:
 
-- build a join link: `${SHERYMEET_BASE_URL}/meet/{webinarId}#token=${encodeURIComponent(token)}`, or
+- build a join link: `${OPENMEET_BASE_URL}/meet/{webinarId}#token=${encodeURIComponent(token)}`, or
 - pass `webinarId` and `token` to the Embed SDK's `join()` (section 7).
 
 #### Errors
@@ -466,7 +478,7 @@ Looks up a single registrant by the email they registered with.
 
 ## 4. Browser-Facing Server API
 
-The `/api/server/*` endpoint below is called by the SheryMeet meeting page itself, not by your backend. It does **not** use HMAC headers — the credential is the signed LiveKit room token carried in the meeting link. It's protected by same-origin browser checks (Sec-Fetch-Site + Origin/Referer) and per-IP rate limiting. Documented here for completeness; you normally never call this directly.
+The `/api/server/*` endpoint below is called by the OpenMeet meeting page itself, not by your backend. It does **not** use HMAC headers — the credential is the signed LiveKit room token carried in the meeting link. It's protected by same-origin browser checks (Sec-Fetch-Site + Origin/Referer) and per-IP rate limiting. Documented here for completeness; you normally never call this directly.
 
 ### 6. End Meeting (Server API)
 
@@ -523,7 +535,7 @@ Ends a meeting: transitions status to `"ended"`, stops active recordings, and de
    - The token from **Create Webinar** carries full room moderator control (start meeting, end meeting, recording). Only ever hand it to the host.
    - The token from **Register for a Webinar** strictly limits the holder to publishing/subscribing as a regular participant.
 3. **Tokens live in the hash fragment** (`#token=...`) when building a join URL, never in query strings — hash fragments are not sent to servers, so they cannot leak through access logs, proxies, or `Referer` headers. Preserve the full URL including the fragment when passing links around.
-4. **Keep signing server-side**: the API key and secret must only ever live in your backend. Your frontend receives finished meeting links or tokens — it never talks to the SheryMeet client API directly.
+4. **Keep signing server-side**: the API key and secret must only ever live in your backend. Your frontend receives finished meeting links or tokens — it never talks to the OpenMeet client API directly.
 5. **Rotate on exposure**: if a secret may have leaked, rotate it from **Developers → API keys** right away. The old secret stops working immediately.
 
 ---
@@ -553,36 +565,36 @@ interface ApiErrorDetail {
 
 #### Authentication Errors (400, 401, 403)
 
-| Code | Error                                              | Cause                                                                                  | Fix                                                       |
-| ---- | -------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| 400  | `Missing required authentication headers`          | Missing `x-api-key`, `x-timestamp`, `x-nonce`, `x-signature`, or `x-signature-version` | Include all required headers                              |
-| 400  | `Invalid timestamp format`                         | `x-timestamp` is not a valid integer                                                   | Send Unix epoch seconds as integer string                 |
-| 401  | `Invalid, suspended, or revoked API Key`           | API key not found, revoked, or client suspended                                        | Check API key or contact admin                            |
-| 401  | `Request timestamp expired (drift limit exceeded)` | Timestamp more than ±5 minutes from server time                                        | Sync client clock, regenerate request                     |
-| 401  | `Invalid signature matching failed`                | HMAC signature doesn't match                                                           | Check signing algorithm, secret, and payload construction |
-| 403  | `HTTPS is required`                                | Request sent over HTTP in production                                                   | Use HTTPS                                                 |
-| 403  | `Origin domain not allowed`                        | Signed origin not in your key's allowed domains                                        | Send an `Origin` header matching an allowed domain        |
-| 401  | `Unauthorized: Replay attack detected or duplicate nonce` | `x-nonce` reused within 5 minutes                                               | Generate a new nonce for every request, including retries |
+| Code | Error                                                     | Cause                                                                                  | Fix                                                       |
+| ---- | --------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 400  | `Missing required authentication headers`                 | Missing `x-api-key`, `x-timestamp`, `x-nonce`, `x-signature`, or `x-signature-version` | Include all required headers                              |
+| 400  | `Invalid timestamp format`                                | `x-timestamp` is not a valid integer                                                   | Send Unix epoch seconds as integer string                 |
+| 401  | `Invalid, suspended, or revoked API Key`                  | API key not found, revoked, or client suspended                                        | Check API key or contact admin                            |
+| 401  | `Request timestamp expired (drift limit exceeded)`        | Timestamp more than ±5 minutes from server time                                        | Sync client clock, regenerate request                     |
+| 401  | `Invalid signature matching failed`                       | HMAC signature doesn't match                                                           | Check signing algorithm, secret, and payload construction |
+| 403  | `HTTPS is required`                                       | Request sent over HTTP in production                                                   | Use HTTPS                                                 |
+| 403  | `Origin domain not allowed`                               | Signed origin not in your key's allowed domains                                        | Send an `Origin` header matching an allowed domain        |
+| 401  | `Unauthorized: Replay attack detected or duplicate nonce` | `x-nonce` reused within 5 minutes                                                      | Generate a new nonce for every request, including retries |
 
 #### Billing & Account Errors (402, 403)
 
-| Code | Error                                                   | Cause                                                       |
-| ---- | ------------------------------------------------------- | ----------------------------------------------------------- |
-| 402  | `Insufficient coins. You need 1 coin(s) to create a session. Current balance: N` | Key owner's wallet is empty (Create Webinar) |
-| 403  | `This API key's owner no longer has dashboard access`   | Key owner's account was moved back to the `user` role       |
+| Code | Error                                                                            | Cause                                                 |
+| ---- | -------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| 402  | `Insufficient coins. You need 1 coin(s) to create a session. Current balance: N` | Key owner's wallet is empty (Create Webinar)          |
+| 403  | `This API key's owner no longer has dashboard access`                            | Key owner's account was moved back to the `user` role |
 
 #### Validation Errors (400)
 
-| Code | Error                                     | Cause                                                              |
-| ---- | ----------------------------------------- | ------------------------------------------------------------------ |
-| 400  | `Invalid request body`                    | JSON body fails schema validation (see `errors` array for details) |
-| 400  | `Request body must be valid JSON`         | Body isn't parseable JSON                                          |
-| 400  | `Webinar ID is required`                  | Missing webinar ID in path or body                                 |
-| 400  | `Room ID is required`                     | Missing room ID                                                    |
-| 400  | `Invalid or missing 'email' query parameter` | Missing or invalid `?email=` for registrant lookup              |
-| 400  | `Webinar already ended`                   | Attempting to register for ended webinar                           |
-| 400  | `Slow mode seconds must be from 0 to 300` | Invalid slow mode value                                            |
-| 400  | `A boolean chatEnabled field is required` | Invalid chat lock request body                                     |
+| Code | Error                                        | Cause                                                              |
+| ---- | -------------------------------------------- | ------------------------------------------------------------------ |
+| 400  | `Invalid request body`                       | JSON body fails schema validation (see `errors` array for details) |
+| 400  | `Request body must be valid JSON`            | Body isn't parseable JSON                                          |
+| 400  | `Webinar ID is required`                     | Missing webinar ID in path or body                                 |
+| 400  | `Room ID is required`                        | Missing room ID                                                    |
+| 400  | `Invalid or missing 'email' query parameter` | Missing or invalid `?email=` for registrant lookup                 |
+| 400  | `Webinar already ended`                      | Attempting to register for ended webinar                           |
+| 400  | `Slow mode seconds must be from 0 to 300`    | Invalid slow mode value                                            |
+| 400  | `A boolean chatEnabled field is required`    | Invalid chat lock request body                                     |
 
 #### Not Found Errors (404)
 
@@ -622,11 +634,11 @@ interface ApiErrorDetail {
 
 #### Rate Limit Errors (429)
 
-| Code | Error                        | Cause                                            |
-| ---- | ---------------------------- | ------------------------------------------------ |
+| Code | Error                                                             | Cause                                             |
+| ---- | ----------------------------------------------------------------- | ------------------------------------------------- |
 | 429  | `Too Many Requests: burst limit exceeded` (or `minute` / `daily`) | API key rate limit exceeded (check `Retry-After`) |
-| 429  | `Too many slow mode changes` | Action rate limit exceeded                       |
-| 429  | `Too many chat changes`      | Action rate limit exceeded                       |
+| 429  | `Too many slow mode changes`                                      | Action rate limit exceeded                        |
+| 429  | `Too many chat changes`                                           | Action rate limit exceeded                        |
 
 #### Server Errors (500)
 
@@ -642,14 +654,14 @@ interface ApiErrorDetail {
 
 #### Service Unavailable (503)
 
-| Code | Error                             | Cause                                                  |
-| ---- | --------------------------------- | ------------------------------------------------------ |
-| 503  | `Service temporarily unavailable` | SheryMeet's cache (Redis) is unreachable; retry later |
+| Code | Error                             | Cause                                                |
+| ---- | --------------------------------- | ---------------------------------------------------- |
+| 503  | `Service temporarily unavailable` | OpenMeet's cache (Redis) is unreachable; retry later |
 
 ### Example Error Handling (JavaScript)
 
 ```javascript
-async function callSheryMeetAPI(endpoint, options) {
+async function callOpenMeetAPI(endpoint, options) {
   const response = await fetch(endpoint, options);
   const data = await response.json();
 
@@ -712,45 +724,45 @@ async function callSheryMeetAPI(endpoint, options) {
 
 ---
 
-## 7. SheryMeet Embed SDK
+## 7. OpenMeet Embed SDK
 
-The SheryMeet Embed SDK allows you to embed SheryMeet video conferences directly into your web application using an iframe with postMessage-based communication.
+The OpenMeet Embed SDK allows you to embed OpenMeet video conferences directly into your web application using an iframe with postMessage-based communication.
 
 ### Installation
 
 #### npm / pnpm / yarn
 
 ```bash
-npm install sherymeet-sdk
+npm install openmeet-sdk
 # or
-pnpm add sherymeet-sdk
+pnpm add openmeet-sdk
 # or
-yarn add sherymeet-sdk
+yarn add openmeet-sdk
 ```
 
 #### CDN (Script Tag)
 
 ```html
 <!-- unpkg -->
-<script src="https://unpkg.com/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk/dist/index.global.js"></script>
 
 <!-- or jsdelivr -->
-<script src="https://cdn.jsdelivr.net/npm/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/openmeet-sdk/dist/index.global.js"></script>
 ```
 
-When loaded via script tag, `SheryMeet` is available as a global variable.
+When loaded via script tag, `OpenMeet` is available as a global variable.
 
 ### Quick Start
 
 #### ESM / TypeScript
 
 ```typescript
-import { SheryMeet } from "sherymeet-sdk";
+import { OpenMeet } from "openmeet-sdk";
 
 // Initialize the SDK
-const meet = new SheryMeet({
+const meet = new OpenMeet({
   container: "#meeting-container", // CSS selector or HTMLElement
-  baseUrl: "https://meet.example.com", // Your SheryMeet server URL
+  baseUrl: "https://meet.example.com", // Your OpenMeet server URL
   debug: false, // Enable console logging for debugging
 });
 
@@ -778,9 +790,9 @@ meet.destroy();
 ```html
 <div id="meeting" style="width: 100%; height: 600px;"></div>
 
-<script src="https://unpkg.com/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk/dist/index.global.js"></script>
 <script>
-  const meet = new SheryMeet({
+  const meet = new OpenMeet({
     container: "#meeting",
     baseUrl: "https://meet.example.com",
   });
@@ -798,23 +810,23 @@ meet.destroy();
 
 ### Configuration Options
 
-#### `SheryMeetOptions`
+#### `OpenMeetOptions`
 
 | Option      | Type                    | Required | Description                                      |
 | :---------- | :---------------------- | :------- | :----------------------------------------------- |
 | `container` | `string \| HTMLElement` | Yes      | CSS selector or DOM element to render iframe in  |
-| `baseUrl`   | `string`                | Yes      | Base URL of your SheryMeet server                |
+| `baseUrl`   | `string`                | Yes      | Base URL of your OpenMeet server                 |
 | `debug`     | `boolean`               | No       | Enable debug logging to console (default: false) |
 
 #### `JoinOptions`
 
-| Option         | Type      | Required | Description                                |
-| :------------- | :-------- | :------- | :----------------------------------------- |
+| Option         | Type      | Required | Description                                                                        |
+| :------------- | :-------- | :------- | :--------------------------------------------------------------------------------- |
 | `token`        | `string`  | Yes      | Token from your backend: a registrant's `token`, or the host token from `startUrl` |
-| `username`     | `string`  | Yes      | Display name for the participant           |
-| `email`        | `string`  | No       | Participant's email address                |
-| `audioEnabled` | `boolean` | No       | Start with microphone on (default: true)   |
-| `videoEnabled` | `boolean` | No       | Start with camera on (default: true)       |
+| `username`     | `string`  | Yes      | Display name for the participant                                                   |
+| `email`        | `string`  | No       | Participant's email address                                                        |
+| `audioEnabled` | `boolean` | No       | Start with microphone on (default: true)                                           |
+| `videoEnabled` | `boolean` | No       | Start with camera on (default: true)                                               |
 
 ### Methods
 
@@ -943,9 +955,9 @@ type LayoutMode = "grid" | "spotlight" | "sidebar" | "presenter" | "content-firs
 ### Complete Example
 
 ```typescript
-import { SheryMeet, type EmbedParticipant } from "sherymeet-sdk";
+import { OpenMeet, type EmbedParticipant } from "openmeet-sdk";
 
-// Your backend should call the SheryMeet API to register and get a token
+// Your backend should call the OpenMeet API to register and get a token
 async function getTokenFromBackend(roomId: string, user: { name: string; email: string }) {
   const res = await fetch("/api/join-meeting", {
     method: "POST",
@@ -955,7 +967,7 @@ async function getTokenFromBackend(roomId: string, user: { name: string; email: 
 }
 
 // Initialize
-const meet = new SheryMeet({
+const meet = new OpenMeet({
   container: document.getElementById("meeting")!,
   baseUrl: "https://meet.yourcompany.com",
   debug: true,

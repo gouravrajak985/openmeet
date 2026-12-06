@@ -12,7 +12,7 @@ cd "$SCRIPT_DIR"
 # ============================================================================
 
 # Required environment variables:
-#   LIVEKIT_URL        - SFU WebSocket URL (e.g., https://sfu.sherymeet.online)
+#   LIVEKIT_URL        - SFU WebSocket URL (e.g., https://sfu.openmeet.online)
 #   LIVEKIT_API_KEY    - API key for authentication
 #   LIVEKIT_API_SECRET - API secret for authentication
 #
@@ -700,12 +700,12 @@ case "${1:-}" in
         echo "  -h, --help       Show this help"
         echo ""
         echo "Required environment variables:"
-        echo "  LIVEKIT_URL         SFU URL (e.g., https://sfu.sherymeet.online)"
+        echo "  LIVEKIT_URL         SFU URL (e.g., https://sfu.openmeet.online)"
         echo "  LIVEKIT_API_KEY     API key"
         echo "  LIVEKIT_API_SECRET  API secret"
         echo ""
         echo "Example:"
-        echo "  export LIVEKIT_URL=https://sfu.sherymeet.online"
+        echo "  export LIVEKIT_URL=https://sfu.openmeet.online"
         echo "  export LIVEKIT_API_KEY=your-api-key"
         echo "  export LIVEKIT_API_SECRET=your-api-secret"
         echo "  ./test-cluster.sh"

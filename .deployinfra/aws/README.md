@@ -35,7 +35,7 @@ bash .deployinfra/aws/aws.ecr.sh
 
 **Environment variables (in script):**
 - `AWS_REGION` — AWS region (default: `ap-south-1`)
-- `REPO_NAME` — ECR repository name (default: `sherymeet-app`)
+- `REPO_NAME` — ECR repository name (default: `openmeet-app`)
 - `IMAGE_TAG` — Docker tag (default: `latest`)
 
 ---
@@ -63,13 +63,13 @@ bash .deployinfra/aws/asg.sh --status
 | `--help` | Show help |
 
 **Environment variables (from `.env.deploy`):**
-- `SHERYMEET_ASG_MIN` — Minimum instances (default: 2)
-- `SHERYMEET_ASG_MAX` — Maximum instances (default: 20)
-- `SHERYMEET_CPU_TARGET` — CPU % target for scaling (default: 60)
-- `SHERYMEET_REQUESTS_PER_TARGET` — Requests/sec per instance for scaling (default: 30)
-- `SHERYMEET_ASG_NAME` — ASG name
-- `SHERYMEET_ALB_NAME` — Load balancer name
-- `SHERYMEET_TG_NAME` — Target group name
+- `OPENMEET_ASG_MIN` — Minimum instances (default: 2)
+- `OPENMEET_ASG_MAX` — Maximum instances (default: 20)
+- `OPENMEET_CPU_TARGET` — CPU % target for scaling (default: 60)
+- `OPENMEET_REQUESTS_PER_TARGET` — Requests/sec per instance for scaling (default: 30)
+- `OPENMEET_ASG_NAME` — ASG name
+- `OPENMEET_ALB_NAME` — Load balancer name
+- `OPENMEET_TG_NAME` — Target group name
 
 **Auto-scaling behavior:**
 - Scales OUT when avg CPU > `CPU_TARGET` or requests > `REQUESTS_PER_TARGET`/sec
@@ -162,7 +162,7 @@ bash .deployinfra/aws/rd.sh
 
 ### `csg.sh` — Create Security Groups
 
-Creates security groups for LiveKit, SheryMeet, and Redis.
+Creates security groups for LiveKit, OpenMeet, and Redis.
 
 ```bash
 bash .deployinfra/aws/csg.sh
@@ -170,7 +170,7 @@ bash .deployinfra/aws/csg.sh
 
 **Environment variables:**
 - `LIVEKIT_SECURITY_GROUP_NAME`
-- `SHERYMEET_SECURITY_GROUP_NAME`
+- `OPENMEET_SECURITY_GROUP_NAME`
 - `REDIS_SECURITY_GROUP_NAME`
 
 ---

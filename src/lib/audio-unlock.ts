@@ -5,7 +5,7 @@
  * audio during a user gesture, and keeps blocking <audio> elements of a page
  * that is not itself capturing audio. livekit-client works around this in
  * `room.startAudio()` by playing a silent element with the id below, but that
- * only helps if it runs during a tap. SheryMeet creates the Room after the
+ * only helps if it runs during a tap. OpenMeet creates the Room after the
  * Join tap (once the token arrives), so the SDK's own attempt comes too late
  * for viewers who never publish a microphone: they see video but hear nothing.
  *

@@ -1,6 +1,6 @@
-# SheryMeet Complete Guide
+# OpenMeet Complete Guide
 
-This document covers everything about SheryMeet: integration flow, architecture, deployment, scaling, and operational knowledge.
+This document covers everything about OpenMeet: integration flow, architecture, deployment, scaling, and operational knowledge.
 
 ---
 
@@ -26,15 +26,15 @@ This document covers everything about SheryMeet: integration flow, architecture,
 ### Step 1: Get API Credentials
 
 ```bash
-# On SheryMeet server
+# On OpenMeet server
 pnpm create-client
 ```
 
 This outputs:
 
 ```
-SHERYMEET_API_KEY=sm_live_xxxxx
-SHERYMEET_CLIENT_SECRET=sm_sec_xxxxx
+OPENMEET_API_KEY=sm_live_xxxxx
+OPENMEET_CLIENT_SECRET=sm_sec_xxxxx
 ```
 
 **Store these securely - they cannot be retrieved again.**
@@ -44,8 +44,8 @@ SHERYMEET_CLIENT_SECRET=sm_sec_xxxxx
 ```javascript
 const crypto = require("crypto");
 
-const apiKey = process.env.SHERYMEET_API_KEY;
-const secret = process.env.SHERYMEET_CLIENT_SECRET;
+const apiKey = process.env.OPENMEET_API_KEY;
+const secret = process.env.OPENMEET_CLIENT_SECRET;
 const baseUrl = "https://meet.yourdomain.com";
 
 // Generate signature
@@ -134,9 +134,9 @@ async function registerParticipant(webinarId, name, email) {
 
 ```html
 <div id="meeting" style="width: 100%; height: 600px;"></div>
-<script src="https://unpkg.com/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk/dist/index.global.js"></script>
 <script>
-  const meet = new SheryMeet({
+  const meet = new OpenMeet({
     container: "#meeting",
     baseUrl: "https://meet.yourdomain.com",
   });
@@ -161,7 +161,7 @@ async function registerParticipant(webinarId, name, email) {
 └─────────────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────┐                                        ┌─────────────────────┐
-│   Your      │                                        │     SheryMeet       │
+│   Your      │                                        │     OpenMeet        │
 │   Backend   │                                        │       Server        │
 └──────┬──────┘                                        └──────────┬──────────┘
        │                                                          │
@@ -248,7 +248,7 @@ async function registerParticipant(webinarId, name, email) {
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                            SHERYMEET ARCHITECTURE                            │
+│                            OPENMEET ARCHITECTURE                             │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │  ┌─────────────────────────────────────────────────────────────────────┐    │
@@ -422,7 +422,7 @@ Webhook: egress_ended → /api/webhooks/livekit
 │  │  ┌─────────────────── NAMESPACE: default ──────────────────────────┐ │  │
 │  │  │                                                                  │ │  │
 │  │  │  ┌──────────────┐                                               │ │  │
-│  │  │  │  SheryMeet   │ ◄── Next.js App (Deployment)                  │ │  │
+│  │  │  │  OpenMeet    │ ◄── Next.js App (Deployment)                  │ │  │
 │  │  │  │  App Pods    │     Replicas: 2-10 (HPA)                      │ │  │
 │  │  │  └──────────────┘                                               │ │  │
 │  │  │                                                                  │ │  │
@@ -487,7 +487,7 @@ GitHub Push (testing branch)
 
 ### 5.1 EC2 Single Server Deployment (Normal)
 
-This is the simpler deployment option - runs SheryMeet and LiveKit on separate EC2 instances.
+This is the simpler deployment option - runs OpenMeet and LiveKit on separate EC2 instances.
 
 #### Prerequisites
 
@@ -512,24 +512,24 @@ cat > .env.deploy << 'EOF'
 
 # ── AWS Region & VPC ─────────────────────────────────────────────────
 AWS_REGION=ap-south-1
-AWS_VPC_NAME=sherymeet-vpc
+AWS_VPC_NAME=openmeet-vpc
 
 # ── ECR (Container Registry) ─────────────────────────────────────────
-AWS_ECR_IMAGE=123456789.dkr.ecr.ap-south-1.amazonaws.com/sherymeet-app:latest
+AWS_ECR_IMAGE=123456789.dkr.ecr.ap-south-1.amazonaws.com/openmeet-app:latest
 
 # ── IAM ──────────────────────────────────────────────────────────────
-IAM_ROLE_NAME=sherymeet-ec2-role
-IAM_PROFILE_NAME=sherymeet-ec2-profile
+IAM_ROLE_NAME=openmeet-ec2-role
+IAM_PROFILE_NAME=openmeet-ec2-profile
 
 # ── Security Groups ──────────────────────────────────────────────────
-SHERYMEET_SECURITY_GROUP_NAME=sherymeet-sg
+OPENMEET_SECURITY_GROUP_NAME=openmeet-sg
 LIVEKIT_SECURITY_GROUP_NAME=livekit-sg
 
-# ── SheryMeet EC2 Instance ───────────────────────────────────────────
-SHERYMEET_INSTANCE_TYPE=t3.medium
-SHERYMEET_INSTANCE_NAME=sherymeet-app
-SHERYMEET_DOMAIN=meet.yourdomain.com
-SHERYMEET_SECRET_MANAGER_NAME=sherymeet-env
+# ── OpenMeet EC2 Instance ────────────────────────────────────────────
+OPENMEET_INSTANCE_TYPE=t3.medium
+OPENMEET_INSTANCE_NAME=openmeet-app
+OPENMEET_DOMAIN=meet.yourdomain.com
+OPENMEET_SECRET_MANAGER_NAME=openmeet-env
 
 # ── LiveKit EC2 Instance ─────────────────────────────────────────────
 LIVEKIT_INSTANCE_TYPE=c5.xlarge
@@ -540,7 +540,7 @@ LIVEKIT_WHIP_DOMAIN=whip.yourdomain.com
 LIVEKIT_WEBHOOK_DOMAIN=meet.yourdomain.com
 
 # ── Redis ────────────────────────────────────────────────────────────
-REDIS_INSTANCE_NAME=sherymeet-redis
+REDIS_INSTANCE_NAME=openmeet-redis
 REDIS_PASSWORD=your-secure-redis-password
 EOF
 ```
@@ -554,7 +554,7 @@ bash csg.sh
 
 This creates:
 
-- `sherymeet-sg`: Ports 80, 443, 3000
+- `openmeet-sg`: Ports 80, 443, 3000
 - `livekit-sg`: Ports 443, 7880, 7881, 3478, 5349, 50000-60000
 
 #### Step 3: Deploy Redis
@@ -603,7 +603,7 @@ LIVEKIT_API_SECRET=xyz789...
 - `turn.yourdomain.com` → LiveKit IP
 - `whip.yourdomain.com` → LiveKit IP
 
-#### Step 7: Deploy SheryMeet App
+#### Step 7: Deploy OpenMeet App
 
 ```bash
 bash sm.sh
@@ -614,10 +614,10 @@ This:
 1. Launches Ubuntu 24.04 EC2 instance
 2. Installs Docker via cloud-init
 3. Pulls secrets from Secrets Manager
-4. Runs SheryMeet container
+4. Runs OpenMeet container
 5. Sets up Caddy for TLS termination
 
-**Point DNS:** `meet.yourdomain.com` → SheryMeet public IP
+**Point DNS:** `meet.yourdomain.com` → OpenMeet public IP
 
 #### Redeployment Commands
 
@@ -658,7 +658,7 @@ cat >> .env.deploy << 'EOF'
 # ═══════════════════════════════════════════════════════════════════
 
 # ── Cluster ──────────────────────────────────────────────────────────
-CLUSTER_NAME=sherymeet-cluster
+CLUSTER_NAME=openmeet-cluster
 K8S_VERSION=1.31
 
 # ── Node Sizing ──────────────────────────────────────────────────────
@@ -729,34 +729,34 @@ Point DNS:
 - `whip.yourdomain.com` → ALB hostname
 - `turn.yourdomain.com` → NLB hostname
 
-#### Step 5: Deploy SheryMeet to EKS
+#### Step 5: Deploy OpenMeet to EKS
 
 Create deployment manifest:
 
 ```yaml
-# sherymeet-deployment.yaml
+# openmeet-deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: sherymeet
+  name: openmeet
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: sherymeet
+      app: openmeet
   template:
     metadata:
       labels:
-        app: sherymeet
+        app: openmeet
     spec:
       containers:
-        - name: sherymeet
-          image: 123456789.dkr.ecr.ap-south-2.amazonaws.com/sherymeet-app:latest
+        - name: openmeet
+          image: 123456789.dkr.ecr.ap-south-2.amazonaws.com/openmeet-app:latest
           ports:
             - containerPort: 3000
           envFrom:
             - secretRef:
-                name: sherymeet-env
+                name: openmeet-env
           resources:
             requests:
               memory: "512Mi"
@@ -768,10 +768,10 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: sherymeet
+  name: openmeet
 spec:
   selector:
-    app: sherymeet
+    app: openmeet
   ports:
     - port: 80
       targetPort: 3000
@@ -779,12 +779,12 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: sherymeet-hpa
+  name: openmeet-hpa
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: sherymeet
+    name: openmeet
   minReplicas: 2
   maxReplicas: 10
   metrics:
@@ -799,7 +799,7 @@ spec:
 Deploy:
 
 ```bash
-kubectl apply -f sherymeet-deployment.yaml
+kubectl apply -f openmeet-deployment.yaml
 ```
 
 #### EKS Management Commands
@@ -807,15 +807,15 @@ kubectl apply -f sherymeet-deployment.yaml
 ```bash
 # View pods
 kubectl get pods -n livekit
-kubectl get pods -l app=sherymeet
+kubectl get pods -l app=openmeet
 
 # View logs
 kubectl logs -n livekit -l app.kubernetes.io/name=livekit -f
-kubectl logs -l app=sherymeet -f
+kubectl logs -l app=openmeet -f
 
 # Scale nodes manually
 eksctl scale nodegroup \
-  --cluster sherymeet-cluster \
+  --cluster openmeet-cluster \
   --name livekit-nodes \
   --nodes 5
 
@@ -894,8 +894,8 @@ jobs:
             --parameters 'commands=[
               "aws ecr get-login-password | docker login --username AWS --password-stdin $ECR_REGISTRY",
               "docker pull $IMAGE",
-              "docker rm -f sherymeet || true",
-              "docker run -d --name sherymeet -p 3000:3000 --env-file /home/ubuntu/sherymeet.env $IMAGE"
+              "docker rm -f openmeet || true",
+              "docker run -d --name openmeet -p 3000:3000 --env-file /home/ubuntu/openmeet.env $IMAGE"
             ]'
 ```
 
@@ -908,7 +908,7 @@ Configure these in GitHub → Settings → Secrets:
 | `AWS_ACCESS_KEY_ID`       | AWS access key                  |
 | `AWS_SECRET_ACCESS_KEY`   | AWS secret key                  |
 | `AWS_REGION`              | AWS region (e.g., `ap-south-1`) |
-| `ECR_REPOSITORY`          | ECR repo name (`sherymeet-app`) |
+| `ECR_REPOSITORY`          | ECR repo name (`openmeet-app`)  |
 | `NEXT_PUBLIC_LIVEKIT_URL` | `wss://livekit.yourdomain.com`  |
 | `NEXT_PUBLIC_API_URL`     | `https://meet.yourdomain.com`   |
 
@@ -956,7 +956,7 @@ Configure these in GitHub → Settings → Secrets:
 │  │                                                                      │    │
 │  │  New container running with:                                        │    │
 │  │  - Latest code from testing branch                                  │    │
-│  │  - Environment from /home/ubuntu/sherymeet.env                      │    │
+│  │  - Environment from /home/ubuntu/openmeet.env                       │    │
 │  │  - Zero downtime (old container removed after new starts)           │    │
 │  │                                                                      │    │
 │  └─────────────────────────────────────────────────────────────────────┘    │
@@ -1000,7 +1000,7 @@ bash sm.sh --redeploy
 ├── csg.sh                    # Create security groups
 ├── rd.sh                     # Deploy Redis instance
 ├── lk.sh                     # Deploy LiveKit EC2
-├── sm.sh                     # Deploy SheryMeet EC2
+├── sm.sh                     # Deploy OpenMeet EC2
 ├── secrets.sh                # Push secrets to AWS Secrets Manager
 ├── aws.ecr.sh                # Build & push to ECR
 └── destroy.sh                # Cleanup ALL resources
@@ -1013,7 +1013,7 @@ bash sm.sh --redeploy
 | `csg.sh`       | Create security groups       | `bash csg.sh`                                      |
 | `rd.sh`        | Deploy Redis EC2             | `bash rd.sh`                                       |
 | `lk.sh`        | Deploy LiveKit EC2           | `bash lk.sh`                                       |
-| `sm.sh`        | Deploy SheryMeet EC2         | `bash sm.sh`, `--redeploy`, `--update`, `--delete` |
+| `sm.sh`        | Deploy OpenMeet EC2          | `bash sm.sh`, `--redeploy`, `--update`, `--delete` |
 | `secrets.sh`   | Push .env to Secrets Manager | `bash secrets.sh`                                  |
 | `aws.ecr.sh`   | Build & push Docker image    | `bash aws.ecr.sh`                                  |
 | `destroy.sh`   | Delete ALL AWS resources     | `bash destroy.sh`                                  |
@@ -1034,15 +1034,15 @@ bash secrets.sh          # 2. Push secrets to Secrets Manager
 bash aws.ecr.sh          # 3. Build & push Docker image
 bash rd.sh               # 4. Deploy Redis
 bash lk.sh               # 5. Deploy LiveKit
-bash sm.sh               # 6. Deploy SheryMeet
+bash sm.sh               # 6. Deploy OpenMeet
 
-# Redeploy SheryMeet (pull latest image, no downtime)
+# Redeploy OpenMeet (pull latest image, no downtime)
 bash sm.sh --redeploy
 
-# Full SheryMeet update (new instance, new IP)
+# Full OpenMeet update (new instance, new IP)
 bash sm.sh --update
 
-# Delete SheryMeet instances only
+# Delete OpenMeet instances only
 bash sm.sh --delete
 
 # Delete EVERYTHING (careful!)
@@ -1086,7 +1086,7 @@ kubectl get pods -n livekit
 kubectl logs -n livekit -l app.kubernetes.io/name=livekit -f
 
 # Scale nodes
-eksctl scale nodegroup --cluster sherymeet-cluster --name livekit-nodes --nodes 5
+eksctl scale nodegroup --cluster openmeet-cluster --name livekit-nodes --nodes 5
 
 # ═══════════════════════════════════════════════════════════════════
 # DOCKER COMMANDS (LOCAL/MANUAL)
@@ -1105,9 +1105,9 @@ docker-compose down
 docker-compose up -d --build
 
 # Manual container management
-docker stop sherymeet
-docker rm sherymeet
-docker run -d --name sherymeet -p 3000:3000 --env-file .env sherymeet:latest
+docker stop openmeet
+docker rm openmeet
+docker run -d --name openmeet -p 3000:3000 --env-file .env openmeet:latest
 ```
 
 ### EKS Cluster Setup
@@ -1164,24 +1164,24 @@ docker-compose up -d --build
 docker build \
   --build-arg NEXT_PUBLIC_LIVEKIT_URL=wss://livekit.yourdomain.com \
   --build-arg NEXT_PUBLIC_API_URL=https://meet.yourdomain.com \
-  -t sherymeet:latest .
+  -t openmeet:latest .
 
 # Run container
 docker run -d \
-  --name sherymeet \
+  --name openmeet \
   --restart unless-stopped \
   -p 3000:3000 \
   --env-file .env \
-  sherymeet:latest
+  openmeet:latest
 
 # View logs
-docker logs -f sherymeet
+docker logs -f openmeet
 
 # Stop container
-docker stop sherymeet
+docker stop openmeet
 
 # Remove container
-docker rm sherymeet
+docker rm openmeet
 ```
 
 ---
@@ -1195,12 +1195,12 @@ docker rm sherymeet
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: sherymeet-hpa
+  name: openmeet-hpa
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: sherymeet
+    name: openmeet
   minReplicas: 2
   maxReplicas: 10
   metrics:
@@ -1223,7 +1223,7 @@ spec:
 ```bash
 # Scale LiveKit node group manually
 eksctl scale nodegroup \
-  --cluster sherymeet-cluster \
+  --cluster openmeet-cluster \
   --name livekit-nodes \
   --nodes 5 \
   --nodes-min 2 \
@@ -1235,13 +1235,13 @@ kubectl get nodes -l livekit.io/node-pool=livekit
 
 ### Scaling Recommendations
 
-| Concurrent Users | SheryMeet Pods | LiveKit Nodes | Instance Type |
-| ---------------- | -------------- | ------------- | ------------- |
-| 1-50             | 2              | 1             | c5.xlarge     |
-| 50-200           | 3-4            | 2             | c5.xlarge     |
-| 200-500          | 5-6            | 3-4           | c5.xlarge     |
-| 500-1000         | 8-10           | 5-6           | c5.2xlarge    |
-| 1000+            | 15+            | 10+           | c5.4xlarge    |
+| Concurrent Users | OpenMeet Pods | LiveKit Nodes | Instance Type |
+| ---------------- | ------------- | ------------- | ------------- |
+| 1-50             | 2             | 1             | c5.xlarge     |
+| 50-200           | 3-4           | 2             | c5.xlarge     |
+| 200-500          | 5-6           | 3-4           | c5.xlarge     |
+| 500-1000         | 8-10          | 5-6           | c5.2xlarge    |
+| 1000+            | 15+           | 10+           | c5.4xlarge    |
 
 ### LiveKit-Specific Scaling
 
@@ -1250,7 +1250,7 @@ LiveKit uses a DaemonSet (one pod per node), so scaling means:
 ```bash
 # Add more LiveKit nodes
 eksctl scale nodegroup \
-  --cluster sherymeet-cluster \
+  --cluster openmeet-cluster \
   --name livekit-nodes \
   --nodes 5
 
@@ -1266,7 +1266,7 @@ eksctl scale nodegroup \
 
 ```env
 # ═══════════════════════════════════════════════════════════════════
-# SHERYMEET ENVIRONMENT CONFIGURATION
+# OPENMEET ENVIRONMENT CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════
 
 # ── Application ──────────────────────────────────────────────────────
@@ -1275,7 +1275,7 @@ NEXT_PUBLIC_API_URL=https://meet.yourdomain.com
 WEBSITE_URL=https://yourdomain.com
 
 # ── Database ─────────────────────────────────────────────────────────
-MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/sherymeet
+MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/openmeet
 
 # ── Redis (Rate Limiting, Session Cache) ─────────────────────────────
 REDIS_URL=redis://localhost:6379
@@ -1298,7 +1298,7 @@ ENCRYPTION_MASTER_KEY=32-character-secret-for-encryption
 AWS_ACCESS_KEY_ID=AKIA...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=ap-south-1
-AWS_S3_BUCKET_NAME=sherymeet-recordings
+AWS_S3_BUCKET_NAME=openmeet-recordings
 AWS_S3_REGION=ap-south-1
 
 # ── Logging ──────────────────────────────────────────────────────────
@@ -1312,12 +1312,12 @@ LOG_FORMAT=json             # json, pretty
 # .env.deploy (for K8s deployment scripts)
 
 # ── Cluster ──────────────────────────────────────────────────────────
-CLUSTER_NAME=sherymeet-cluster
+CLUSTER_NAME=openmeet-cluster
 AWS_REGION=ap-south-2
 K8S_VERSION=1.31
 
 # ── VPC (existing) ───────────────────────────────────────────────────
-AWS_VPC_NAME=sherymeet-vpc
+AWS_VPC_NAME=openmeet-vpc
 
 # ── Domains ──────────────────────────────────────────────────────────
 LIVEKIT_DOMAIN=livekit.yourdomain.com
@@ -1350,18 +1350,18 @@ curl https://livekit.yourdomain.com/healthcheck
 
 # Kubernetes pod status
 kubectl get pods -n livekit
-kubectl get pods -l app=sherymeet
+kubectl get pods -l app=openmeet
 
 # View logs
 kubectl logs -n livekit -l app.kubernetes.io/name=livekit --tail=100
-kubectl logs -l app=sherymeet --tail=100
+kubectl logs -l app=openmeet --tail=100
 ```
 
 ### Debugging
 
 ```bash
-# SheryMeet container logs
-docker logs sherymeet -f --tail=100
+# OpenMeet container logs
+docker logs openmeet -f --tail=100
 
 # Kubernetes pod logs
 kubectl logs <pod-name> -f
@@ -1454,7 +1454,7 @@ pnpm start
 cd .deployinfra/aws/kubernetes && ./deploy.sh
 
 # Scale nodes
-eksctl scale nodegroup --cluster sherymeet-cluster --name livekit-nodes --nodes 5
+eksctl scale nodegroup --cluster openmeet-cluster --name livekit-nodes --nodes 5
 ```
 
 ---

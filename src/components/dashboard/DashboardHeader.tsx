@@ -129,7 +129,7 @@ export default function DashboardHeader({
             className="flex items-center gap-2 rounded-lg px-1 py-1"
             aria-label="Dashboard home"
           >
-            <span className="text-lg sm:text-xl font-bold text-md-primary">SheryMeet</span>
+            <span className="text-lg sm:text-xl font-bold text-md-primary">OpenMeet</span>
           </Link>
         </div>
 

@@ -1,8 +1,8 @@
-# LiveKit SDK Integration in SheryMeet
+# LiveKit SDK Integration in OpenMeet
 
 ## Overview
 
-SheryMeet integrates LiveKit SDKs at two levels:
+OpenMeet integrates LiveKit SDKs at two levels:
 
 1. **Server-side** - Token generation, room management, recording
 2. **Client-side** - Real-time media handling in the browser
@@ -13,7 +13,7 @@ SheryMeet integrates LiveKit SDKs at two levels:
 
 Location: `src/server/services/livekit/generate-token.ts`
 
-SheryMeet generates LiveKit access tokens with role-based permissions:
+OpenMeet generates LiveKit access tokens with role-based permissions:
 
 ```typescript
 import { AccessToken } from "livekit-server-sdk";
@@ -349,7 +349,7 @@ export function useChat(room: Room | null) {
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         SheryMeet                                │
+│                         OpenMeet                                 │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
 │  ┌─────────────────────────────────────────────────────────┐    │

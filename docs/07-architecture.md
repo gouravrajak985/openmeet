@@ -1,4 +1,4 @@
-# SheryMeet Architecture Overview
+# OpenMeet Architecture Overview
 
 ## System Architecture
 
@@ -19,7 +19,7 @@
                   │                             │
                   ▼                             ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                           SheryMeet Server                               │
+│                           OpenMeet Server                                │
 │                        (Next.js 16 + Node.js)                           │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
@@ -92,7 +92,7 @@
 ## Directory Structure
 
 ```
-sherymeet/
+openmeet/
 ├── src/
 │   ├── app/                      # Next.js App Router
 │   │   ├── api/                  # API Routes
@@ -142,7 +142,7 @@ sherymeet/
 │   └── types/                    # Shared types
 │
 ├── packages/
-│   └── shery-meet-sdk/           # Embeddable SDK
+│   └── openmeet-sdk/             # Embeddable SDK
 │
 └── public/
     └── sdk/                      # Built SDK files
@@ -154,7 +154,7 @@ sherymeet/
 
 ```
 ┌──────────────┐     POST /api/v1/webinars/create     ┌──────────────┐
-│  API Client  │─────────────────────────────────────►│   SheryMeet  │
+│  API Client  │─────────────────────────────────────►│   OpenMeet   │
 │              │     (HMAC Authentication)            │    Server    │
 └──────────────┘                                      └──────┬───────┘
                                                              │
@@ -178,7 +178,7 @@ sherymeet/
 
 ```
 ┌──────────────┐                                      ┌──────────────┐
-│   Browser    │     1. Navigate to /meet/{roomId}    │   SheryMeet  │
+│   Browser    │     1. Navigate to /meet/{roomId}    │   OpenMeet   │
 │              │─────────────────────────────────────►│    Server    │
 └──────────────┘                                      └──────┬───────┘
        │                                                     │
@@ -204,7 +204,7 @@ sherymeet/
 
 ```
 ┌──────────────┐     POST /api/server/{id}/recording  ┌──────────────┐
-│    Host      │─────────────────────────────────────►│   SheryMeet  │
+│    Host      │─────────────────────────────────────►│   OpenMeet   │
 │   Browser    │     (Token Authentication)           │    Server    │
 └──────────────┘                                      └──────┬───────┘
                                                              │

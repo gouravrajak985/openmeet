@@ -294,7 +294,7 @@ export default function ApiKeysTab() {
             <EmptyState
               icon={KeyRound}
               title={revokedKeys.length > 0 ? "No active API keys" : "No API keys yet"}
-              description="Create a key to call the SheryMeet API from your server. You'll see the secret once, right after creating it."
+              description="Create a key to call the OpenMeet API from your server. You'll see the secret once, right after creating it."
               action={newKeyButton}
             />
           ) : (

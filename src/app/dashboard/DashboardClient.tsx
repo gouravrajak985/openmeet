@@ -37,7 +37,7 @@ function SignInScreen() {
   return (
     <div className="min-h-screen bg-md-surface flex flex-col">
       <div className="px-5 sm:px-8 py-5 flex items-center gap-2">
-        <span className="text-xl font-bold text-md-primary">SheryMeet</span>
+        <span className="text-xl font-bold text-md-primary">OpenMeet</span>
       </div>
 
       <main className="flex-1 flex items-center justify-center px-5 sm:px-8 pb-16">

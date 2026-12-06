@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "npm run build:sdk && next build",
     "build:next": "next build",
-    "build:sdk": "cd packages/shery-meet-sdk && npm run build && cp dist/index.global.js ../../public/sdk/shery-meet.js && cp dist/index.global.js.map ../../public/sdk/shery-meet.js.map",
+    "build:sdk": "cd packages/openmeet-sdk && npm run build && cp dist/index.global.js ../../public/sdk/openmeet.js && cp dist/index.global.js.map ../../public/sdk/openmeet.js.map",
     "start": "next start",
     "lint": "eslint",
     "test": "node --import tsx --experimental-test-module-mocks --test tests/*.test.mjs",

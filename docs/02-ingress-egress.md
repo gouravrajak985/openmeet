@@ -48,9 +48,9 @@ Ingress allows you to bring external media sources into a LiveKit room.
                                   └─────────────────┘
 ```
 
-### SheryMeet Ingress Usage
+### OpenMeet Ingress Usage
 
-Currently, SheryMeet does not use Ingress features. All participants join directly via WebRTC using the LiveKit client SDK. However, Ingress could be added for:
+Currently, OpenMeet does not use Ingress features. All participants join directly via WebRTC using the LiveKit client SDK. However, Ingress could be added for:
 
 - Bringing in external speakers via RTMP
 - Playing pre-recorded content
@@ -58,11 +58,11 @@ Currently, SheryMeet does not use Ingress features. All participants join direct
 
 ## Egress (Media Output)
 
-Egress is heavily used in SheryMeet for **meeting recording**. It exports room content to external destinations.
+Egress is heavily used in OpenMeet for **meeting recording**. It exports room content to external destinations.
 
 ### Egress Types
 
-| Type                | Description                     | SheryMeet Usage          |
+| Type                | Description                     | OpenMeet Usage           |
 | ------------------- | ------------------------------- | ------------------------ |
 | **Room Composite**  | Records entire room with layout | Primary recording method |
 | **Track Composite** | Records specific tracks         | Not used                 |
@@ -71,7 +71,7 @@ Egress is heavily used in SheryMeet for **meeting recording**. It exports room c
 
 ### Room Composite Egress
 
-SheryMeet uses Room Composite Egress for recording. It:
+OpenMeet uses Room Composite Egress for recording. It:
 
 1. Composes all video tracks into a single view
 2. Mixes all audio tracks
@@ -108,7 +108,7 @@ SheryMeet uses Room Composite Egress for recording. It:
                   └─────────────────┘
 ```
 
-### Egress Configuration in SheryMeet
+### Egress Configuration in OpenMeet
 
 ```typescript
 // src/server/services/livekit/egress.ts
@@ -158,12 +158,12 @@ STARTING ──► ACTIVE ──► ENDING ──► COMPLETE
              FAILED                 ABORTED
 ```
 
-### SheryMeet Recording Flow
+### OpenMeet Recording Flow
 
 1. **Host starts meeting** → Room created on LiveKit
 2. **If recording enabled** → Egress starts automatically
 3. **Egress uploads to S3** → Files stored in `recordings/{roomId}/`
-4. **Webhooks notify SheryMeet** → Recording status updated in MongoDB
+4. **Webhooks notify OpenMeet** → Recording status updated in MongoDB
 5. **Meeting ends** → Egress stopped, final status recorded
 
 ## Egress Webhooks
@@ -202,7 +202,7 @@ s3://your-bucket/
 
 ## Error Handling
 
-SheryMeet handles egress failures gracefully:
+OpenMeet handles egress failures gracefully:
 
 ```typescript
 // Recording status is tracked in MongoDB
@@ -220,5 +220,5 @@ If egress fails, the webhook updates the recording document with the error, and 
 
 ## Next Steps
 
-- [Webhooks](./03-webhooks.md) - How SheryMeet processes LiveKit webhooks
+- [Webhooks](./03-webhooks.md) - How OpenMeet processes LiveKit webhooks
 - [Recording](./04-recording.md) - Deep dive into the recording system

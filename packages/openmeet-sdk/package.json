@@ -1,12 +1,12 @@
 {
-  "name": "sherymeet-sdk",
+  "name": "openmeet-sdk",
   "version": "2.0.1",
-  "description": "Embed SheryMeet video conferences in any website",
-  "author": "SheryMeet",
+  "description": "Embed OpenMeet video conferences in any website",
+  "author": "OpenMeet",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/avirrav/sherymeet"
+    "url": "https://github.com/gouravrajak985/openmeet"
   },
   "keywords": [
     "video",

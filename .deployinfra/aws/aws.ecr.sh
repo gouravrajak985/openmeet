@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ============================================================
-#  SheryMeet — AWS ECR Image Push Script
+#  OpenMeet — AWS ECR Image Push Script
 #  Run this script from the project root:
 #    bash pushImage.sh
 # ============================================================
@@ -25,14 +25,14 @@ log_err()  { echo -e "  ${RED}✘  ERROR: $1${NC}"; exit 1; }
 set -e
 
 echo -e "${BOLD}================================================${NC}"
-echo -e "${BOLD}   SheryMeet → AWS ECR Deployment Script       ${NC}"
+echo -e "${BOLD}   OpenMeet → AWS ECR Deployment Script        ${NC}"
 echo -e "${BOLD}================================================${NC}"
 
 # ============================================================
 # ── CONFIGURATION — Edit these values ────────────────────────
 # ============================================================
 AWS_REGION="ap-south-1"           # Your AWS region
-REPO_NAME="sherymeet-app"         # ECR repository name
+REPO_NAME="openmeet-app"          # ECR repository name
 IMAGE_TAG="latest"                # Docker image tag
 # ─────────────────────────────────────────────────────────────
 # AWS_ACCOUNT_ID is fetched automatically below (no need to set)

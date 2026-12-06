@@ -17,13 +17,13 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   return {
     title: "Video Meeting",
     description:
-      "Join a secure, high-quality video meeting on SheryMeet. HD video, screen sharing, and real-time collaboration.",
+      "Join a secure, high-quality video meeting on OpenMeet. HD video, screen sharing, and real-time collaboration.",
     robots: {
       index: false,
       follow: false,
     },
     openGraph: {
-      title: `Join Meeting - SheryMeet`,
+      title: `Join Meeting - OpenMeet`,
       description: "Join a secure video conference with HD quality and end-to-end encryption.",
       type: "website",
     },

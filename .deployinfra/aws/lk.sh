@@ -74,7 +74,7 @@ run() {
 }
 
 echo -e "${BOLD}================================================${NC}"
-echo -e "${BOLD}   SheryMeet → AWS LiveKit Deployment           ${NC}"
+echo -e "${BOLD}   OpenMeet → AWS LiveKit Deployment            ${NC}"
 echo -e "${BOLD}================================================${NC}"
 
 # ============================================================

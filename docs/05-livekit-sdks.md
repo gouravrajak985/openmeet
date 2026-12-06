@@ -7,7 +7,7 @@ LiveKit provides two types of SDKs:
 1. **Client SDKs** - For browser/mobile apps to connect to rooms
 2. **Server SDKs** - For backend services to manage rooms and generate tokens
 
-SheryMeet uses both:
+OpenMeet uses both:
 
 - `livekit-client` (v2.19.0) - Browser client
 - `livekit-server-sdk` (v2.19.0) - Node.js server
@@ -22,7 +22,7 @@ npm install livekit-client
 
 ### Core Classes
 
-| Class               | Purpose                   | SheryMeet Usage         |
+| Class               | Purpose                   | OpenMeet Usage          |
 | ------------------- | ------------------------- | ----------------------- |
 | `Room`              | Represents a LiveKit room | Main connection handler |
 | `Participant`       | A user in the room        | Track participants      |
@@ -182,7 +182,7 @@ npm install livekit-server-sdk
 
 ### Core Classes
 
-| Class               | Purpose                     | SheryMeet Usage       |
+| Class               | Purpose                     | OpenMeet Usage        |
 | ------------------- | --------------------------- | --------------------- |
 | `AccessToken`       | Generate participant tokens | Authentication        |
 | `RoomServiceClient` | Room CRUD operations        | Create/delete rooms   |
@@ -356,7 +356,7 @@ Track.Source.ScreenShareAudio; // Screen audio
 
 ## Simulcast
 
-SheryMeet enables simulcast for adaptive streaming:
+OpenMeet enables simulcast for adaptive streaming:
 
 ```typescript
 const room = new Room({
@@ -375,5 +375,5 @@ This allows LiveKit to send different quality levels, and receivers can adapt ba
 
 ## Next Steps
 
-- [SDK Integration](./06-sdk-integration.md) - How SheryMeet integrates these SDKs
+- [SDK Integration](./06-sdk-integration.md) - How OpenMeet integrates these SDKs
 - [Client Hooks](./09-client-hooks.md) - React hooks wrapping the client SDK

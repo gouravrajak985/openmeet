@@ -132,7 +132,7 @@ while [ $# -gt 0 ]; do
 done
 
 echo -e "${RED}${BOLD}================================================${NC}"
-echo -e "${RED}${BOLD}   SheryMeet → AWS Infrastructure TEARDOWN     ${NC}"
+echo -e "${RED}${BOLD}   OpenMeet → AWS Infrastructure TEARDOWN      ${NC}"
 echo -e "${RED}${BOLD}================================================${NC}"
 
 # ============================================================
@@ -142,10 +142,10 @@ log_step 0 "Checking required .env.deploy variables"
 
 REQUIRED_VARS=(
   AWS_REGION
-  SHERYMEET_INSTANCE_NAME
+  OPENMEET_INSTANCE_NAME
   LIVEKIT_INSTANCE_NAME
   REDIS_INSTANCE_NAME
-  SHERYMEET_SECURITY_GROUP_NAME
+  OPENMEET_SECURITY_GROUP_NAME
   LIVEKIT_SECURITY_GROUP_NAME
   REDIS_SECURITY_GROUP_NAME
 )
@@ -164,21 +164,21 @@ log_ok "All required variables present (region: ${AWS_REGION})"
 # ============================================================
 log_step 1 "Discovering resources"
 
-SHERYMEET_IDS=$(run "Finding '${SHERYMEET_INSTANCE_NAME}' instances" find_instances "$SHERYMEET_INSTANCE_NAME")
+OPENMEET_IDS=$(run "Finding '${OPENMEET_INSTANCE_NAME}' instances" find_instances "$OPENMEET_INSTANCE_NAME")
 LIVEKIT_IDS=$(run "Finding '${LIVEKIT_INSTANCE_NAME}' instances"   find_instances "$LIVEKIT_INSTANCE_NAME")
 REDIS_IDS=$(run "Finding '${REDIS_INSTANCE_NAME}' instances"       find_instances "$REDIS_INSTANCE_NAME")
 
 REDIS_SG=$(run "Finding '${REDIS_SECURITY_GROUP_NAME}'"         find_sg "$REDIS_SECURITY_GROUP_NAME")
 LIVEKIT_SG=$(run "Finding '${LIVEKIT_SECURITY_GROUP_NAME}'"     find_sg "$LIVEKIT_SECURITY_GROUP_NAME")
-SHERYMEET_SG=$(run "Finding '${SHERYMEET_SECURITY_GROUP_NAME}'" find_sg "$SHERYMEET_SECURITY_GROUP_NAME")
+OPENMEET_SG=$(run "Finding '${OPENMEET_SECURITY_GROUP_NAME}'" find_sg "$OPENMEET_SECURITY_GROUP_NAME")
 
 # Word-splitting is intentional here: --output text returns tab-separated IDs.
-ALL_INSTANCE_IDS=$(echo $SHERYMEET_IDS $LIVEKIT_IDS $REDIS_IDS)
+ALL_INSTANCE_IDS=$(echo $OPENMEET_IDS $LIVEKIT_IDS $REDIS_IDS)
 
 echo ""
 echo -e "  ${BOLD}Instances to terminate:${NC}"
 if [ -n "$ALL_INSTANCE_IDS" ]; then
-  [ -n "$SHERYMEET_IDS" ] && echo -e "    ${CYAN}${SHERYMEET_INSTANCE_NAME}${NC}: ${SHERYMEET_IDS}"  || echo -e "    ${SHERYMEET_INSTANCE_NAME}: ${YELLOW}none${NC}"
+  [ -n "$OPENMEET_IDS" ] && echo -e "    ${CYAN}${OPENMEET_INSTANCE_NAME}${NC}: ${OPENMEET_IDS}"  || echo -e "    ${OPENMEET_INSTANCE_NAME}: ${YELLOW}none${NC}"
   [ -n "$LIVEKIT_IDS" ]   && echo -e "    ${CYAN}${LIVEKIT_INSTANCE_NAME}${NC}: ${LIVEKIT_IDS}"      || echo -e "    ${LIVEKIT_INSTANCE_NAME}: ${YELLOW}none${NC}"
   [ -n "$REDIS_IDS" ]     && echo -e "    ${CYAN}${REDIS_INSTANCE_NAME}${NC}: ${REDIS_IDS}"          || echo -e "    ${REDIS_INSTANCE_NAME}: ${YELLOW}none${NC}"
 else
@@ -188,9 +188,9 @@ fi
 echo -e "  ${BOLD}Security groups to delete:${NC}"
 [ "$REDIS_SG" != "None" ]     && echo -e "    ${CYAN}${REDIS_SECURITY_GROUP_NAME}${NC}: ${REDIS_SG}"         || echo -e "    ${REDIS_SECURITY_GROUP_NAME}: ${YELLOW}none${NC}"
 [ "$LIVEKIT_SG" != "None" ]   && echo -e "    ${CYAN}${LIVEKIT_SECURITY_GROUP_NAME}${NC}: ${LIVEKIT_SG}"     || echo -e "    ${LIVEKIT_SECURITY_GROUP_NAME}: ${YELLOW}none${NC}"
-[ "$SHERYMEET_SG" != "None" ] && echo -e "    ${CYAN}${SHERYMEET_SECURITY_GROUP_NAME}${NC}: ${SHERYMEET_SG}" || echo -e "    ${SHERYMEET_SECURITY_GROUP_NAME}: ${YELLOW}none${NC}"
+[ "$OPENMEET_SG" != "None" ] && echo -e "    ${CYAN}${OPENMEET_SECURITY_GROUP_NAME}${NC}: ${OPENMEET_SG}" || echo -e "    ${OPENMEET_SECURITY_GROUP_NAME}: ${YELLOW}none${NC}"
 
-if [ -z "$ALL_INSTANCE_IDS" ] && [ "$REDIS_SG" = "None" ] && [ "$LIVEKIT_SG" = "None" ] && [ "$SHERYMEET_SG" = "None" ]; then
+if [ -z "$ALL_INSTANCE_IDS" ] && [ "$REDIS_SG" = "None" ] && [ "$LIVEKIT_SG" = "None" ] && [ "$OPENMEET_SG" = "None" ]; then
   echo ""
   log_ok "Nothing to destroy — already clean."
   exit 0
@@ -248,7 +248,7 @@ fi
 log_step 4 "Deleting security groups"
 
 # Order matters: the Redis group holds the ingress rules that *reference*
-# the LiveKit and SheryMeet groups (csg.sh grants 6379 to both by group id).
+# the LiveKit and OpenMeet groups (csg.sh grants 6379 to both by group id).
 # AWS refuses to delete a group while another group's rules point at it, so
 # Redis has to go first to release those references.
 if [ "$REDIS_SG" != "None" ] && [ -n "$REDIS_SG" ]; then
@@ -263,10 +263,10 @@ else
   log_warn "${LIVEKIT_SECURITY_GROUP_NAME} not found — skipping"
 fi
 
-if [ "$SHERYMEET_SG" != "None" ] && [ -n "$SHERYMEET_SG" ]; then
-  delete_sg "$SHERYMEET_SG" "$SHERYMEET_SECURITY_GROUP_NAME"
+if [ "$OPENMEET_SG" != "None" ] && [ -n "$OPENMEET_SG" ]; then
+  delete_sg "$OPENMEET_SG" "$OPENMEET_SECURITY_GROUP_NAME"
 else
-  log_warn "${SHERYMEET_SECURITY_GROUP_NAME} not found — skipping"
+  log_warn "${OPENMEET_SECURITY_GROUP_NAME} not found — skipping"
 fi
 
 

@@ -27,8 +27,8 @@ const playfair = Playfair_Display({
 
 export const metadata: Metadata = {
   title: {
-    default: "SheryMeet - Secure Video Conferencing",
-    template: "%s | SheryMeet",
+    default: "OpenMeet - Secure Video Conferencing",
+    template: "%s | OpenMeet",
   },
   description:
     "Secure, high-quality HD video meetings with end-to-end encryption. Low-latency conferencing built for seamless embedding into your product.",
@@ -44,9 +44,9 @@ export const metadata: Metadata = {
     "screen sharing",
     "virtual meetings",
   ],
-  authors: [{ name: "SheryMeet" }],
-  creator: "SheryMeet",
-  publisher: "SheryMeet",
+  authors: [{ name: "OpenMeet" }],
+  creator: "OpenMeet",
+  publisher: "OpenMeet",
   robots: {
     index: true,
     follow: true,
@@ -61,18 +61,18 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    siteName: "SheryMeet",
-    title: "SheryMeet - Secure Video Conferencing",
+    siteName: "OpenMeet",
+    title: "OpenMeet - Secure Video Conferencing",
     description:
       "Secure, high-quality HD video meetings with end-to-end encryption and low latency.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "SheryMeet - Secure Video Conferencing",
+    title: "OpenMeet - Secure Video Conferencing",
     description:
       "Secure, high-quality HD video meetings with end-to-end encryption and low latency.",
   },
-  applicationName: "SheryMeet",
+  applicationName: "OpenMeet",
   category: "technology",
 };
 

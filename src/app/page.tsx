@@ -4,9 +4,9 @@ import { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Secure HD Video Meetings for Your Product",
   description:
-    "SheryMeet provides secure, high-quality HD video conferencing with end-to-end encryption and low latency. Easily embed video meetings directly into your product via API.",
+    "OpenMeet provides secure, high-quality HD video conferencing with end-to-end encryption and low latency. Easily embed video meetings directly into your product via API.",
   openGraph: {
-    title: "SheryMeet - Secure HD Video Meetings for Your Product",
+    title: "OpenMeet - Secure HD Video Meetings for Your Product",
     description:
       "Embed secure, high-quality video conferencing into your product. HD video, end-to-end encryption, and ultra-low latency.",
   },
@@ -28,7 +28,7 @@ export default function LandingPage() {
 
         {/* Heading */}
         <h1 className="mb-4 text-5xl md:text-6xl font-bold tracking-tight text-md-on-surface">
-          Shery<span className="text-md-primary">Meet</span>
+          Open<span className="text-md-primary">Meet</span>
         </h1>
 
         {/* Subheading */}

@@ -1,13 +1,13 @@
 /**
- * SheryMeet Embed SDK
+ * OpenMeet Embed SDK
  *
- * Embed SheryMeet video conferences in any website
+ * Embed OpenMeet video conferences in any website
  *
  * @example
  * ```typescript
- * import { SheryMeet } from 'sherymeet-sdk';
+ * import { OpenMeet } from 'openmeet-sdk';
  *
- * const meet = new SheryMeet({
+ * const meet = new OpenMeet({
  *   container: '#meeting',
  *   baseUrl: 'https://meet.example.com'
  * });
@@ -25,10 +25,10 @@
  * @packageDocumentation
  */
 
-export { SheryMeet, default } from "./shery-meet";
+export { OpenMeet, default } from "./openmeet";
 
 export type {
-  SheryMeetOptions,
+  OpenMeetOptions,
   JoinOptions,
   EmbedParticipant,
   EmbedState,

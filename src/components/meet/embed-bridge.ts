@@ -1,10 +1,10 @@
 /**
- * postMessage bridge between the meet page and the SheryMeet embed SDK
+ * postMessage bridge between the meet page and the OpenMeet embed SDK
  * when the page runs inside an iframe.
  *
  * Protocol (versioned, both directions carry a `source` discriminator):
- *   page -> SDK : { source: "sherymeet",     v: 1, type, payload }
- *   SDK  -> page: { source: "sherymeet-sdk", v: 1, type, payload }
+ *   page -> SDK : { source: "openmeet",     v: 1, type, payload }
+ *   SDK  -> page: { source: "openmeet-sdk", v: 1, type, payload }
  *
  * Handshake: the page announces "ready" (targetOrigin "*" — the payload is
  * empty, nothing sensitive leaves the frame). The SDK replies with "init";
@@ -12,8 +12,8 @@
  * it, and commands from any other origin are ignored.
  */
 
-const SOURCE_PAGE = "sherymeet";
-const SOURCE_SDK = "sherymeet-sdk";
+const SOURCE_PAGE = "openmeet";
+const SOURCE_SDK = "openmeet-sdk";
 const PROTOCOL_VERSION = 1;
 
 // ============================================

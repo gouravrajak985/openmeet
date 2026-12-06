@@ -15,14 +15,14 @@ export default defineConfig([
   {
     entry: ["src/index.ts"],
     format: ["iife"],
-    globalName: "SheryMeetSDK",
+    globalName: "OpenMeetSDK",
     outDir: "dist",
     outExtension: () => ({ js: ".global.js" }),
     minify: true,
     sourcemap: true,
     platform: "browser",
     footer: {
-      js: "window.SheryMeet = SheryMeetSDK.SheryMeet;",
+      js: "window.OpenMeet = OpenMeetSDK.OpenMeet;",
     },
   },
 ]);

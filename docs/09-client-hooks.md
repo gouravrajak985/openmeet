@@ -2,7 +2,7 @@
 
 ## Overview
 
-SheryMeet provides custom React hooks that wrap LiveKit client SDK functionality. These hooks live in `src/hooks/media-server/`.
+OpenMeet provides custom React hooks that wrap LiveKit client SDK functionality. These hooks live in `src/hooks/media-server/`.
 
 | Hook                   | Purpose                                  |
 | ---------------------- | ---------------------------------------- |

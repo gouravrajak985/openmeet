@@ -10,7 +10,7 @@ source "$ENV_TMP"
 set +a
 rm -f "$ENV_TMP"
 
-SHERYMEET_SECRET_NAME="$SHERYMEET_SECRET_MANAGER_NAME"
+OPENMEET_SECRET_NAME="$OPENMEET_SECRET_MANAGER_NAME"
 
 # ── Parse command-line flags ───────────────────────────────────────────────
 ACTION="deploy"  # default action
@@ -23,10 +23,10 @@ while [ $# -gt 0 ]; do
       echo "Usage: bash sm.sh [--delete|--update|--redeploy]"
       echo ""
       echo "Actions:"
-      echo "  (default)   Deploy a new SheryMeet EC2 instance"
+      echo "  (default)   Deploy a new OpenMeet EC2 instance"
       echo "  --redeploy  Pull latest image and restart container (no downtime, keeps IP)"
       echo "  --update    Terminate existing instance and deploy fresh (new IP)"
-      echo "  --delete    Terminate all SheryMeet EC2 instances"
+      echo "  --delete    Terminate all OpenMeet EC2 instances"
       echo ""
       exit 0
       ;;
@@ -84,23 +84,23 @@ run() {
 }
 
 echo -e "${BOLD}================================================${NC}"
-echo -e "${BOLD}   SheryMeet → AWS App Deployment               ${NC}"
+echo -e "${BOLD}   OpenMeet → AWS App Deployment                ${NC}"
 echo -e "${BOLD}================================================${NC}"
 
 # ============================================================
 # HANDLE --delete ACTION
 # ============================================================
 if [ "$ACTION" = "delete" ]; then
-  log_step 1 "Finding SheryMeet instances to terminate"
+  log_step 1 "Finding OpenMeet instances to terminate"
 
   INSTANCE_IDS=$(aws ec2 describe-instances \
     --region "$AWS_REGION" \
-    --filters "Name=tag:Name,Values=$SHERYMEET_INSTANCE_NAME" "Name=instance-state-name,Values=running,pending,stopped" \
+    --filters "Name=tag:Name,Values=$OPENMEET_INSTANCE_NAME" "Name=instance-state-name,Values=running,pending,stopped" \
     --query "Reservations[].Instances[].InstanceId" \
     --output text)
 
   if [ -z "$INSTANCE_IDS" ] || [ "$INSTANCE_IDS" = "None" ]; then
-    log_warn "No SheryMeet instances found with name '$SHERYMEET_INSTANCE_NAME'"
+    log_warn "No OpenMeet instances found with name '$OPENMEET_INSTANCE_NAME'"
     exit 0
   fi
 
@@ -124,7 +124,7 @@ if [ "$ACTION" = "delete" ]; then
 
   echo ""
   echo -e "${GREEN}${BOLD}================================================${NC}"
-  echo -e "${GREEN}${BOLD}   ✅ SheryMeet instances terminated!           ${NC}"
+  echo -e "${GREEN}${BOLD}   ✅ OpenMeet instances terminated!            ${NC}"
   echo -e "${GREEN}${BOLD}================================================${NC}"
   echo ""
   exit 0
@@ -134,16 +134,16 @@ fi
 # HANDLE --redeploy ACTION (pull latest image, restart container)
 # ============================================================
 if [ "$ACTION" = "redeploy" ]; then
-  log_step 1 "Finding running SheryMeet instance"
+  log_step 1 "Finding running OpenMeet instance"
 
   INSTANCE_ID=$(aws ec2 describe-instances \
     --region "$AWS_REGION" \
-    --filters "Name=tag:Name,Values=$SHERYMEET_INSTANCE_NAME" "Name=instance-state-name,Values=running" \
+    --filters "Name=tag:Name,Values=$OPENMEET_INSTANCE_NAME" "Name=instance-state-name,Values=running" \
     --query "Reservations[0].Instances[0].InstanceId" \
     --output text)
 
   if [ -z "$INSTANCE_ID" ] || [ "$INSTANCE_ID" = "None" ]; then
-    log_err "No running SheryMeet instance found with name '$SHERYMEET_INSTANCE_NAME'"
+    log_err "No running OpenMeet instance found with name '$OPENMEET_INSTANCE_NAME'"
   fi
   log_ok "Found instance: $INSTANCE_ID"
 
@@ -162,16 +162,16 @@ if [ "$ACTION" = "redeploy" ]; then
     --document-name "AWS-RunShellScript" \
     --parameters "commands=[
       'echo \"Fetching latest secrets from Secrets Manager...\"',
-      'aws secretsmanager get-secret-value --region $AWS_REGION --secret-id $SHERYMEET_SECRET_MANAGER_NAME --query SecretString --output text | jq -r \"to_entries[] | \\\"\\(.key)=\\(.value)\\\"\" > /opt/sherymeet/app.env && chmod 600 /opt/sherymeet/app.env',
+      'aws secretsmanager get-secret-value --region $AWS_REGION --secret-id $OPENMEET_SECRET_MANAGER_NAME --query SecretString --output text | jq -r \"to_entries[] | \\\"\\(.key)=\\(.value)\\\"\" > /opt/openmeet/app.env && chmod 600 /opt/openmeet/app.env',
       'echo \"Logging into ECR...\"',
       'ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)',
       'aws ecr get-login-password --region $ECR_REGION | docker login --username AWS --password-stdin \${ACCOUNT_ID}.dkr.ecr.$ECR_REGION.amazonaws.com',
       'echo \"Pulling latest image...\"',
       'docker pull $AWS_ECR_IMAGE',
       'echo \"Restarting container...\"',
-      'docker stop sherymeet || true',
-      'docker rm sherymeet || true',
-      'docker run -d --name sherymeet --restart unless-stopped --network sherymeet-network -p 3000:3000 -e NODE_ENV=production --env-file /opt/sherymeet/app.env $AWS_ECR_IMAGE',
+      'docker stop openmeet || true',
+      'docker rm openmeet || true',
+      'docker run -d --name openmeet --restart unless-stopped --network openmeet-network -p 3000:3000 -e NODE_ENV=production --env-file /opt/openmeet/app.env $AWS_ECR_IMAGE',
       'echo \"Done!\"'
     ]" \
     --query "Command.CommandId" \
@@ -216,7 +216,7 @@ if [ "$ACTION" = "redeploy" ]; then
 
   echo ""
   echo -e "${GREEN}${BOLD}================================================${NC}"
-  echo -e "${GREEN}${BOLD}   ✅ SheryMeet redeployed!                     ${NC}"
+  echo -e "${GREEN}${BOLD}   ✅ OpenMeet redeployed!                      ${NC}"
   echo -e "${GREEN}${BOLD}================================================${NC}"
   echo ""
   echo -e "  ${BOLD}Instance:${NC}   ${CYAN}${INSTANCE_ID}${NC}"
@@ -230,11 +230,11 @@ fi
 # HANDLE --update ACTION (terminate old, then deploy new)
 # ============================================================
 if [ "$ACTION" = "update" ]; then
-  log_step 0 "Finding existing SheryMeet instances"
+  log_step 0 "Finding existing OpenMeet instances"
 
   INSTANCE_IDS=$(aws ec2 describe-instances \
     --region "$AWS_REGION" \
-    --filters "Name=tag:Name,Values=$SHERYMEET_INSTANCE_NAME" "Name=instance-state-name,Values=running,pending,stopped" \
+    --filters "Name=tag:Name,Values=$OPENMEET_INSTANCE_NAME" "Name=instance-state-name,Values=running,pending,stopped" \
     --query "Reservations[].Instances[].InstanceId" \
     --output text)
 
@@ -263,9 +263,9 @@ REQUIRED_VARS=(
   AWS_ECR_IMAGE
   IAM_ROLE_NAME
   IAM_PROFILE_NAME
-  SHERYMEET_SECURITY_GROUP_NAME
-  SHERYMEET_INSTANCE_TYPE
-  SHERYMEET_INSTANCE_NAME
+  OPENMEET_SECURITY_GROUP_NAME
+  OPENMEET_INSTANCE_TYPE
+  OPENMEET_INSTANCE_NAME
 )
 MISSING=()
 for VAR in "${REQUIRED_VARS[@]}"; do
@@ -275,7 +275,7 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   log_err "Missing from .env.deploy: ${MISSING[*]}"
 fi
 log_ok "All required variables present"
-log_ok "Runtime env will be pulled from Secrets Manager secret '${SHERYMEET_SECRET_NAME}' at boot"
+log_ok "Runtime env will be pulled from Secrets Manager secret '${OPENMEET_SECRET_NAME}' at boot"
 
 
 # ============================================================
@@ -317,14 +317,14 @@ SUBNET_ID=$(run "Looking up a subnet in that VPC" \
 [ -z "$SUBNET_ID" ] || [ "$SUBNET_ID" = "None" ] && log_err "No subnet found in VPC ${VPC_ID}"
 log_ok "Subnet: ${SUBNET_ID}"
 
-SHERYMEET_SG=$(run "Looking up '${SHERYMEET_SECURITY_GROUP_NAME}'" \
+OPENMEET_SG=$(run "Looking up '${OPENMEET_SECURITY_GROUP_NAME}'" \
   aws ec2 describe-security-groups \
     --region "$AWS_REGION" \
-    --filters "Name=group-name,Values=$SHERYMEET_SECURITY_GROUP_NAME" \
+    --filters "Name=group-name,Values=$OPENMEET_SECURITY_GROUP_NAME" \
     --query "SecurityGroups[0].GroupId" \
     --output text)
-[ -z "$SHERYMEET_SG" ] || [ "$SHERYMEET_SG" = "None" ] && log_err "No security group named ${SHERYMEET_SECURITY_GROUP_NAME} found (run csg.sh first?)"
-log_ok "SheryMeet SG: ${SHERYMEET_SG}"
+[ -z "$OPENMEET_SG" ] || [ "$OPENMEET_SG" = "None" ] && log_err "No security group named ${OPENMEET_SECURITY_GROUP_NAME} found (run csg.sh first?)"
+log_ok "OpenMeet SG: ${OPENMEET_SG}"
 
 
 # ============================================================
@@ -338,7 +338,7 @@ ACCOUNT_ID=$(run "Resolving AWS account ID" \
 # The ARN of a Secrets Manager secret always carries a random 6-character
 # suffix AWS appends at creation and never exposes as a separate field, so
 # we scope the policy to "<name>*" rather than pinning the exact ARN.
-SECRET_ARN_PREFIX="arn:aws:secretsmanager:${AWS_REGION}:${ACCOUNT_ID}:secret:${SHERYMEET_SECRET_NAME}"
+SECRET_ARN_PREFIX="arn:aws:secretsmanager:${AWS_REGION}:${ACCOUNT_ID}:secret:${OPENMEET_SECRET_NAME}"
 
 if aws iam get-role --role-name "$IAM_ROLE_NAME" >/dev/null 2>&1; then
   log_ok "IAM role already exists"
@@ -365,10 +365,10 @@ else
   # Least-privilege grant for the boot-time secret fetch: read-only, and
   # scoped to only the one secret this deployment uses — never a blanket
   # secretsmanager:* grant.
-  run "Granting read access to secret '${SHERYMEET_SECRET_NAME}'" \
+  run "Granting read access to secret '${OPENMEET_SECRET_NAME}'" \
     aws iam put-role-policy \
       --role-name "$IAM_ROLE_NAME" \
-      --policy-name "ReadSheryMeetSecret" \
+      --policy-name "ReadOpenMeetSecret" \
       --policy-document "{
         \"Version\": \"2012-10-17\",
         \"Statement\": [
@@ -400,8 +400,8 @@ fi
 # ============================================================
 log_step 4 "Rendering user-data"
 
-USERDATA_FILE="sherymeet_userdata.sh"
-cat > sherymeet_userdata.sh <<EOF
+USERDATA_FILE="openmeet_userdata.sh"
+cat > openmeet_userdata.sh <<EOF
 #!/bin/bash
 set -e
 
@@ -431,7 +431,7 @@ ECR_REGION=\$(echo "$AWS_ECR_IMAGE" | sed 's/.*\.ecr\.\([^.]*\)\.amazonaws\.com.
 aws ecr get-login-password --region "\$ECR_REGION" \\
   | docker login --username AWS --password-stdin "\${ACCOUNT_ID}.dkr.ecr.\${ECR_REGION}.amazonaws.com"
 
-mkdir -p /opt/sherymeet
+mkdir -p /opt/openmeet
 
 # Pull the app's full runtime environment from Secrets Manager (published
 # by .deployinfra/aws/secrets.sh from the repo's own .env) using this
@@ -440,37 +440,37 @@ mkdir -p /opt/sherymeet
 # secret's *name* does.
 aws secretsmanager get-secret-value \\
   --region "$AWS_REGION" \\
-  --secret-id "$SHERYMEET_SECRET_MANAGER_NAME" \\
+  --secret-id "$OPENMEET_SECRET_MANAGER_NAME" \\
   --query SecretString \\
   --output text \\
-  | jq -r 'to_entries[] | "\(.key)=\(.value)"' > /opt/sherymeet/app.env
+  | jq -r 'to_entries[] | "\(.key)=\(.value)"' > /opt/openmeet/app.env
 
 # Restrict secrets file to root only
-chmod 600 /opt/sherymeet/app.env
+chmod 600 /opt/openmeet/app.env
 
 # Create Docker Network
-docker network create sherymeet-network
+docker network create openmeet-network
 
 # Pull Image
 docker pull "$AWS_ECR_IMAGE"
 
-# Run SheryMeet Container — its entire runtime config comes from the
+# Run OpenMeet Container — its entire runtime config comes from the
 # Secrets Manager-sourced env file above. NODE_ENV is forced to
 # production here since the source .env may reasonably be left at
 # "development" for local dev.
 docker run -d \\
-  --name sherymeet \\
+  --name openmeet \\
   --restart unless-stopped \\
-  --network sherymeet-network \\
+  --network openmeet-network \\
   -p 3000:3000 \\
   -e NODE_ENV=production \\
-  --env-file /opt/sherymeet/app.env \\
+  --env-file /opt/openmeet/app.env \\
 $AWS_ECR_IMAGE
 
 # Create Caddyfile
 cat > /home/ubuntu/Caddyfile <<CADDY
-$SHERYMEET_DOMAIN {
-    reverse_proxy sherymeet:3000
+$OPENMEET_DOMAIN {
+    reverse_proxy openmeet:3000
 }
 CADDY
 
@@ -478,7 +478,7 @@ CADDY
 docker run -d \\
   --name caddy \\
   --restart unless-stopped \\
-  --network sherymeet-network \\
+  --network openmeet-network \\
   -p 80:80 \\
   -p 443:443 \\
   -v /home/ubuntu/Caddyfile:/etc/caddy/Caddyfile \\
@@ -491,40 +491,40 @@ log_ok "User-data ready (${USERDATA_FILE})"
 
 
 # ============================================================
-# STEP 5: Launch the SheryMeet EC2 instance
+# STEP 5: Launch the OpenMeet EC2 instance
 # ============================================================
-log_step 5 "Launching SheryMeet EC2 instance"
+log_step 5 "Launching OpenMeet EC2 instance"
 
-SHERYMEET_INSTANCE_ID=$(run "Requesting instance (${SHERYMEET_INSTANCE_TYPE})" \
+OPENMEET_INSTANCE_ID=$(run "Requesting instance (${OPENMEET_INSTANCE_TYPE})" \
   aws ec2 run-instances \
     --region "$AWS_REGION" \
     --image-id "$AMI_ID" \
-    --instance-type "$SHERYMEET_INSTANCE_TYPE" \
-    --security-group-ids "$SHERYMEET_SG" \
+    --instance-type "$OPENMEET_INSTANCE_TYPE" \
+    --security-group-ids "$OPENMEET_SG" \
     --subnet-id "$SUBNET_ID" \
     --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":30,"VolumeType":"gp3","DeleteOnTermination":true}}]' \
     --associate-public-ip-address \
     --iam-instance-profile "Name=$IAM_PROFILE_NAME" \
-    --user-data "file://sherymeet_userdata.sh" \
-    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$SHERYMEET_INSTANCE_NAME}]" \
+    --user-data "file://openmeet_userdata.sh" \
+    --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$OPENMEET_INSTANCE_NAME}]" \
     --query "Instances[0].InstanceId" \
     --output text)
-log_ok "Instance: ${SHERYMEET_INSTANCE_ID}"
+log_ok "Instance: ${OPENMEET_INSTANCE_ID}"
 
 rm -f "$USERDATA_FILE"
 
 run "Waiting for instance to enter 'running' state" \
   aws ec2 wait instance-running \
     --region "$AWS_REGION" \
-    --instance-ids "$SHERYMEET_INSTANCE_ID" >/dev/null
+    --instance-ids "$OPENMEET_INSTANCE_ID" >/dev/null
 
-SHERYMEET_PUBLIC_IP=$(run "Fetching public IP" \
+OPENMEET_PUBLIC_IP=$(run "Fetching public IP" \
   aws ec2 describe-instances \
     --region "$AWS_REGION" \
-    --instance-ids "$SHERYMEET_INSTANCE_ID" \
+    --instance-ids "$OPENMEET_INSTANCE_ID" \
     --query "Reservations[0].Instances[0].PublicIpAddress" \
     --output text)
-log_ok "Public IP: ${SHERYMEET_PUBLIC_IP}"
+log_ok "Public IP: ${OPENMEET_PUBLIC_IP}"
 
 
 # ============================================================
@@ -532,13 +532,13 @@ log_ok "Public IP: ${SHERYMEET_PUBLIC_IP}"
 # ============================================================
 echo ""
 echo -e "${GREEN}${BOLD}================================================${NC}"
-echo -e "${GREEN}${BOLD}   ✅ SheryMeet deployed!                       ${NC}"
+echo -e "${GREEN}${BOLD}   ✅ OpenMeet deployed!                        ${NC}"
 echo -e "${GREEN}${BOLD}================================================${NC}"
 echo ""
-echo -e "  ${BOLD}Instance:${NC}   ${CYAN}${SHERYMEET_INSTANCE_ID}${NC}"
-echo -e "  ${BOLD}Public IP:${NC}  ${CYAN}${SHERYMEET_PUBLIC_IP}${NC}"
-echo -e "  ${BOLD}Secret:${NC}     ${CYAN}${SHERYMEET_SECRET_NAME}${NC}"
-echo -e "  ${BOLD}URL:${NC}        ${CYAN}http://${SHERYMEET_PUBLIC_IP}${NC}"
+echo -e "  ${BOLD}Instance:${NC}   ${CYAN}${OPENMEET_INSTANCE_ID}${NC}"
+echo -e "  ${BOLD}Public IP:${NC}  ${CYAN}${OPENMEET_PUBLIC_IP}${NC}"
+echo -e "  ${BOLD}Secret:${NC}     ${CYAN}${OPENMEET_SECRET_NAME}${NC}"
+echo -e "  ${BOLD}URL:${NC}        ${CYAN}http://${OPENMEET_PUBLIC_IP}${NC}"
 echo ""
 echo -e "  ${YELLOW}⚠${NC}  cloud-init installs Docker/AWS CLI and fetches the secret on first"
 echo -e "     boot — give it a minute before the app responds. The Caddyfile still"

@@ -822,7 +822,7 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   useEffect(() => {
     gateStatusRef.current = gateStatus;
   }, [gateStatus]);
-  // Embed SDK bridge: when this page runs inside the Sherymeet embed SDK's
+  // Embed SDK bridge: when this page runs inside the OpenMeet embed SDK's
   // iframe, report lifecycle events and honor commands.
   useEffect(() => {
     const store = useMeetingStore.getState();

@@ -249,8 +249,8 @@ ensure_host_rule() {
 
 # egress_build_context
 # The egress Dockerfile (build/egress/Dockerfile.avirrav) copies from "sfu/" and
-# "egress/" in its build context. The repos are cloned as sherymeet-sfu and
-# sherymeet-egress, so stage a small temporary context with exactly those two
+# "egress/" in its build context. The repos are cloned as openmeet-sfu and
+# openmeet-egress, so stage a small temporary context with exactly those two
 # folders (no .git), instead of sending the whole parent folder to Docker.
 # Prints the staging folder; remove it with egress_build_context_cleanup.
 egress_build_context() {

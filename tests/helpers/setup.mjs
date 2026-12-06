@@ -31,7 +31,7 @@ global.appStoreSingleton = {
 
 export const APP = "https://app.example.test";
 
-/** A LiveKit room token like the ones SheryMeet issues. */
+/** A LiveKit room token like the ones OpenMeet issues. */
 export async function roomToken({
   room = "room-a",
   identity = "host",

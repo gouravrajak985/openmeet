@@ -4,7 +4,7 @@
  * `next/server`) so it's safe to import from client components/hooks as
  * well as `src/server/`.
  *
- * Sherymeet is single-tenant: there is no platform-user/login concept, only
+ * OpenMeet is single-tenant: there is no platform-user/login concept, only
  * one HMAC-authenticated API client (see `src/server/services/auth/api-client.ts`)
  * and, within a meeting, participant roles (host/co-host/participant) below.
  */

@@ -1,25 +1,25 @@
-# SheryMeet Embed SDK
+# OpenMeet Embed SDK
 
-Embed SheryMeet video conferences in any website.
+Embed OpenMeet video conferences in any website.
 
 ## Installation
 
 ```bash
-npm install sherymeet-sdk
+npm install openmeet-sdk
 # or
-yarn add sherymeet-sdk
+yarn add openmeet-sdk
 # or
-pnpm add sherymeet-sdk
+pnpm add openmeet-sdk
 ```
 
 ### CDN (Script Tag)
 
 ```html
 <!-- unpkg -->
-<script src="https://unpkg.com/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk/dist/index.global.js"></script>
 
 <!-- or jsdelivr -->
-<script src="https://cdn.jsdelivr.net/npm/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/openmeet-sdk/dist/index.global.js"></script>
 ```
 
 ## Quick Start
@@ -27,11 +27,11 @@ pnpm add sherymeet-sdk
 ### ESM / TypeScript
 
 ```typescript
-import { SheryMeet } from "sherymeet-sdk";
+import { OpenMeet } from "openmeet-sdk";
 
-const meet = new SheryMeet({
+const meet = new OpenMeet({
   container: "#meeting-container",
-  baseUrl: "https://meet.example.com", // Your SheryMeet server
+  baseUrl: "https://meet.example.com", // Your OpenMeet server
   debug: true, // Enable console logging
 });
 
@@ -59,9 +59,9 @@ meet.on("meeting-ended", () => {
 ```html
 <div id="meeting" style="width: 100%; height: 600px;"></div>
 
-<script src="https://unpkg.com/sherymeet-sdk/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk/dist/index.global.js"></script>
 <script>
-  const meet = new SheryMeet({
+  const meet = new OpenMeet({
     container: "#meeting",
     baseUrl: "https://meet.example.com",
   });
@@ -82,13 +82,13 @@ meet.on("meeting-ended", () => {
 ### Constructor
 
 ```typescript
-new SheryMeet(options: SheryMeetOptions)
+new OpenMeet(options: OpenMeetOptions)
 ```
 
 | Option      | Type                    | Required | Description                            |
 | ----------- | ----------------------- | -------- | -------------------------------------- |
 | `container` | `string \| HTMLElement` | Yes      | CSS selector or element for the iframe |
-| `baseUrl`   | `string`                | Yes      | SheryMeet server URL                   |
+| `baseUrl`   | `string`                | Yes      | OpenMeet server URL                    |
 | `debug`     | `boolean`               | No       | Enable debug logging                   |
 
 ### Methods
@@ -187,7 +187,7 @@ type LayoutMode = "grid" | "spotlight" | "sidebar" | "presenter" | "content-firs
 
 ## Authentication
 
-The `token` passed to `join()` must be a valid JWT issued by your backend. Contact your SheryMeet administrator for token generation endpoints.
+The `token` passed to `join()` must be a valid JWT issued by your backend. Contact your OpenMeet administrator for token generation endpoints.
 
 ## Browser Support
 

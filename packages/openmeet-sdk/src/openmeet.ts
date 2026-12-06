@@ -1,12 +1,12 @@
 /**
- * SheryMeet Embed SDK
+ * OpenMeet Embed SDK
  *
- * Embed SheryMeet video conferences in any website using an iframe
+ * Embed OpenMeet video conferences in any website using an iframe
  * with postMessage-based communication.
  */
 
 import type {
-  SheryMeetOptions,
+  OpenMeetOptions,
   JoinOptions,
   EmbedState,
   EventMap,
@@ -15,11 +15,11 @@ import type {
   LayoutMode,
 } from "./types";
 
-const SOURCE_SDK = "sherymeet-sdk";
-const SOURCE_PAGE = "sherymeet";
+const SOURCE_SDK = "openmeet-sdk";
+const SOURCE_PAGE = "openmeet";
 const PROTOCOL_VERSION = 1;
 
-export class SheryMeet {
+export class OpenMeet {
   private container: HTMLElement;
   private iframe: HTMLIFrameElement | null = null;
   private baseUrl: string;
@@ -35,12 +35,12 @@ export class SheryMeet {
   /** SDK version */
   static VERSION = "1.0.0";
 
-  constructor(options: SheryMeetOptions) {
+  constructor(options: OpenMeetOptions) {
     // Resolve container
     if (typeof options.container === "string") {
       const el = document.querySelector(options.container);
       if (!el) {
-        throw new Error(`[SheryMeet] Container not found: ${options.container}`);
+        throw new Error(`[OpenMeet] Container not found: ${options.container}`);
       }
       this.container = el as HTMLElement;
     } else {
@@ -48,7 +48,7 @@ export class SheryMeet {
     }
 
     if (!options.baseUrl) {
-      throw new Error("[SheryMeet] baseUrl is required. Please provide the SheryMeet server URL.");
+      throw new Error("[OpenMeet] baseUrl is required. Please provide the OpenMeet server URL.");
     }
     this.baseUrl = options.baseUrl;
     this.debug = options.debug || false;
@@ -62,12 +62,12 @@ export class SheryMeet {
     this.boundMessageHandler = this.handleMessage.bind(this);
     window.addEventListener("message", this.boundMessageHandler);
 
-    this.log("SDK initialized", { baseUrl: this.baseUrl, version: SheryMeet.VERSION });
+    this.log("SDK initialized", { baseUrl: this.baseUrl, version: OpenMeet.VERSION });
   }
 
   private log(...args: unknown[]): void {
     if (this.debug) {
-      console.log("[SheryMeet SDK]", ...args);
+      console.log("[OpenMeet SDK]", ...args);
     }
   }
 
@@ -135,7 +135,7 @@ export class SheryMeet {
         try {
           (cb as EventCallback<EventMap[K]>)(data);
         } catch (err) {
-          console.error(`[SheryMeet] Error in ${event} handler:`, err);
+          console.error(`[OpenMeet] Error in ${event} handler:`, err);
         }
       });
     }
@@ -400,4 +400,4 @@ export class SheryMeet {
   }
 }
 
-export default SheryMeet;
+export default OpenMeet;

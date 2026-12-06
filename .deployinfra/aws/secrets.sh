@@ -53,7 +53,7 @@ run() {
 }
 
 echo -e "${BOLD}================================================${NC}"
-echo -e "${BOLD}   SheryMeet → AWS Secrets Manager              ${NC}"
+echo -e "${BOLD}   OpenMeet → AWS Secrets Manager               ${NC}"
 echo -e "${BOLD}================================================${NC}"
 
 # ============================================================
@@ -62,7 +62,7 @@ echo -e "${BOLD}================================================${NC}"
 log_step 0 "Checking prerequisites"
 
 ENV_FILE="$PROJECT_ROOT/.env"
-SECRET_NAME="sherymeet/app"
+SECRET_NAME="openmeet/app"
 REGION_OVERRIDE=""
 
 while [ $# -gt 0 ]; do
@@ -94,9 +94,9 @@ fi
 [ -z "$AWS_REGION" ] && log_err "No region set. Pass --region, or set AWS_REGION in .env.deploy."
 log_ok "Region: ${AWS_REGION}"
 
-# Use SHERYMEET_SECRET_MANAGER_NAME from .env.deploy, or fall back to default
-AWS_SECRET_MANAGER_NAME="${SHERYMEET_SECRET_MANAGER_NAME:-${SECRET_NAME}}"
-[ -z "$AWS_SECRET_MANAGER_NAME" ] && log_err "No secret name set. Set SHERYMEET_SECRET_MANAGER_NAME in .env.deploy or pass --name."
+# Use OPENMEET_SECRET_MANAGER_NAME from .env.deploy, or fall back to default
+AWS_SECRET_MANAGER_NAME="${OPENMEET_SECRET_MANAGER_NAME:-${SECRET_NAME}}"
+[ -z "$AWS_SECRET_MANAGER_NAME" ] && log_err "No secret name set. Set OPENMEET_SECRET_MANAGER_NAME in .env.deploy or pass --name."
 
 
 # ============================================================

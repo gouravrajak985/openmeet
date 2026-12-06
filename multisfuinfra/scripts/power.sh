@@ -1,5 +1,5 @@
 #!/bin/bash
-# power.sh: stop the SheryMeet media servers when no class is running, and bring them back.
+# power.sh: stop the OpenMeet media servers when no class is running, and bring them back.
 #
 #   ./power.sh status                   show what is running now
 #   ./power.sh down [--with-app] [-y] [--force] [--max-people N] [--dry-run]
@@ -18,7 +18,7 @@
 #       3. waits until every SFU passes the load balancer health check
 #       4. registers the new SFUs' TURN DNS records (./avirrav --setup-turn)
 #
-# --with-app also stops/starts the web app servers (sherymeet-app-asg). Without it the website
+# --with-app also stops/starts the web app servers (openmeet-app-asg). Without it the website
 #   stays up all day (landing page, dashboard, registration); only meetings need the media servers.
 # Kept running on purpose: load balancers, NAT gateway, VPC, DNS, certificates, ECR images, S3.
 # Deleting those would make `up` slow and risky; together they cost about $100 a month.
@@ -29,7 +29,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source ./config.sh
 R="$AWS_REGION"
-APP_ASG="${SHERYMEET_ASG_NAME:-sherymeet-app-asg}"
+APP_ASG="${OPENMEET_ASG_NAME:-openmeet-app-asg}"
 TAG_KEY="power:saved"   # value "min/max/desired" on each group while it is powered down
 
 ACTION="${1:-}"; shift || true
@@ -56,7 +56,7 @@ default_size() { # group -> "min/max/desired" from config.sh / .env.deploy
   case "$1" in
     "$SFU_ASG_NAME") echo "$SFU_MIN/$SFU_MAX/$SFU_MIN" ;;
     "$EGRESS_ASG_NAME") echo "$EGRESS_MIN/$EGRESS_MAX/$EGRESS_MIN" ;;
-    "$APP_ASG") echo "${SHERYMEET_ASG_MIN:-2}/${SHERYMEET_ASG_MAX:-20}/${SHERYMEET_ASG_MIN:-2}" ;;
+    "$APP_ASG") echo "${OPENMEET_ASG_MIN:-2}/${OPENMEET_ASG_MAX:-20}/${OPENMEET_ASG_MIN:-2}" ;;
   esac
 }
 size_of() { aws autoscaling describe-auto-scaling-groups --region "$R" --auto-scaling-group-names "$1" \

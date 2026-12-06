@@ -72,7 +72,7 @@ ENV REDIS_URL="redis://placeholder:6379"
 ENV ENCRYPTION_MASTER_KEY="placeholder-32-char-key-for-build!"
 
 # Install SDK dependencies (separate package with its own node_modules)
-RUN cd packages/shery-meet-sdk && npm install
+RUN cd packages/openmeet-sdk && npm install
 
 # Build the production app.
 # next build reads next.config.ts and produces:

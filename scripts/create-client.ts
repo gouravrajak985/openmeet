@@ -1,7 +1,7 @@
 /**
  * Provisions the single API client this deployment serves requests for.
  *
- * Sherymeet is single-tenant: there is no login, no dashboard, no platform
+ * OpenMeet is single-tenant: there is no login, no dashboard, no platform
  * user — the one HMAC key/secret pair created here is the entire identity
  * layer for the /api/v1/client API (see server/middleware/authentication-middleware.ts
  * and server/services/auth/api-client.ts, which this script calls directly
@@ -58,8 +58,8 @@ async function main() {
   });
 
   console.log("\nAPI client created. Store these now — the secret is shown only once:\n");
-  console.log(`  SHERYMEET_API_KEY=${client.apiKey}`);
-  console.log(`  SHERYMEET_CLIENT_SECRET=${plaintextSecret}\n`);
+  console.log(`  OPENMEET_API_KEY=${client.apiKey}`);
+  console.log(`  OPENMEET_CLIENT_SECRET=${plaintextSecret}\n`);
 
   await mongoose.disconnect();
 }

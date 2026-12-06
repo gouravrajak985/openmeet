@@ -1,13 +1,13 @@
 "use strict";
-var SheryMeetSDK = (() => {
+var OpenMeetSDK = (() => {
   var m = Object.defineProperty;
   var v = Object.getOwnPropertyDescriptor;
   var f = Object.getOwnPropertyNames;
   var g = Object.prototype.hasOwnProperty;
-  var E = (i, e) => {
+  var p = (i, e) => {
       for (var t in e) m(i, t, { get: e[t], enumerable: !0 });
     },
-    y = (i, e, t, n) => {
+    E = (i, e, t, n) => {
       if ((e && typeof e == "object") || typeof e == "function")
         for (let s of f(e))
           !g.call(i, s) &&
@@ -15,11 +15,11 @@ var SheryMeetSDK = (() => {
             m(i, s, { get: () => e[s], enumerable: !(n = v(e, s)) || n.enumerable });
       return i;
     };
-  var p = (i) => y(m({}, "__esModule", { value: !0 }), i);
-  var S = {};
-  E(S, { SheryMeet: () => a, default: () => c });
-  var b = "sherymeet-sdk",
-    M = "sherymeet";
+  var y = (i) => E(m({}, "__esModule", { value: !0 }), i);
+  var w = {};
+  p(w, { OpenMeet: () => a, default: () => c });
+  var b = "openmeet-sdk",
+    M = "openmeet";
   var l = class l {
     constructor(e) {
       this.iframe = null;
@@ -30,13 +30,11 @@ var SheryMeetSDK = (() => {
       this.state = null;
       if (typeof e.container == "string") {
         let t = document.querySelector(e.container);
-        if (!t) throw new Error(`[SheryMeet] Container not found: ${e.container}`);
+        if (!t) throw new Error(`[OpenMeet] Container not found: ${e.container}`);
         this.container = t;
       } else this.container = e.container;
       if (!e.baseUrl)
-        throw new Error(
-          "[SheryMeet] baseUrl is required. Please provide the SheryMeet server URL.",
-        );
+        throw new Error("[OpenMeet] baseUrl is required. Please provide the OpenMeet server URL.");
       ((this.baseUrl = e.baseUrl),
         (this.debug = e.debug || !1),
         (this.readyPromise = new Promise((t) => {
@@ -47,7 +45,7 @@ var SheryMeetSDK = (() => {
         this.log("SDK initialized", { baseUrl: this.baseUrl, version: l.VERSION }));
     }
     log(...e) {
-      this.debug && console.log("[SheryMeet SDK]", ...e);
+      this.debug && console.log("[OpenMeet SDK]", ...e);
     }
     handleMessage(e) {
       if (!this.iframe || e.source !== this.iframe.contentWindow) return;
@@ -78,7 +76,7 @@ var SheryMeetSDK = (() => {
           try {
             s(t);
           } catch (r) {
-            console.error(`[SheryMeet] Error in ${e} handler:`, r);
+            console.error(`[OpenMeet] Error in ${e} handler:`, r);
           }
         });
     }
@@ -202,7 +200,7 @@ var SheryMeetSDK = (() => {
   l.VERSION = "1.0.0";
   var a = l,
     c = a;
-  return p(S);
+  return y(w);
 })();
-window.SheryMeet = SheryMeetSDK.SheryMeet;
+window.OpenMeet = OpenMeetSDK.OpenMeet;
 //# sourceMappingURL=index.global.js.map

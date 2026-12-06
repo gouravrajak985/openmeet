@@ -1,8 +1,8 @@
-# SheryMeet API Reference
+# OpenMeet API Reference
 
 ## Overview
 
-SheryMeet exposes three types of APIs:
+OpenMeet exposes three types of APIs:
 
 | Type       | Base Path        | Authentication         | Purpose               |
 | ---------- | ---------------- | ---------------------- | --------------------- |

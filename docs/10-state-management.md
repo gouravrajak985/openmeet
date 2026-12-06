@@ -2,7 +2,7 @@
 
 ## Overview
 
-SheryMeet uses [Zustand](https://github.com/pmndrs/zustand) for state management. The main store is `useMeetingStore` located at `src/store/useMeetingStore.ts`.
+OpenMeet uses [Zustand](https://github.com/pmndrs/zustand) for state management. The main store is `useMeetingStore` located at `src/store/useMeetingStore.ts`.
 
 ## Why Zustand?
 
@@ -15,7 +15,7 @@ SheryMeet uses [Zustand](https://github.com/pmndrs/zustand) for state management
 | Learning Curve | Low     | High  | Low          |
 | Middleware     | Yes     | Yes   | No           |
 
-Zustand provides a simple, lightweight solution perfect for SheryMeet's needs.
+Zustand provides a simple, lightweight solution perfect for OpenMeet's needs.
 
 ## Store Structure
 

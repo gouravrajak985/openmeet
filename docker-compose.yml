@@ -2,7 +2,7 @@ version: '3.8'
 
 # ─── Why use docker-compose? ──────────────────────────────────────────────────
 # docker-compose lets you run multi-container apps (app + MongoDB) with a single
-# command. All services share a private internal network (sherymeet_network) and
+# command. All services share a private internal network (openmeet_network) and
 # secrets are passed via `environment:` — never baked into the image.
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -13,13 +13,13 @@ services:
   # so that the database survives container restarts.
   mongodb:
     image: mongo:6.0
-    container_name: sherymeet_mongodb
+    container_name: openmeet_mongodb
     ports:
       - "27017:27017"          # Exposed to host for debugging (remove in prod)
     volumes:
       - mongo_data:/data/db   # Named volume — data persists across restarts
     networks:
-      - sherymeet_network
+      - openmeet_network
     restart: unless-stopped
     healthcheck:
       # Wait until Mongo is actually ready to accept connections before
@@ -40,14 +40,14 @@ services:
       args:
         - NEXT_PUBLIC_LIVEKIT_URL=${NEXT_PUBLIC_LIVEKIT_URL}
         - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
-    container_name: sherymeet_app
+    container_name: openmeet_app
     ports:
       - "3000:3000"
     depends_on:
       mongodb:
         condition: service_healthy   # Only start after Mongo is healthy
     networks:
-      - sherymeet_network
+      - openmeet_network
     restart: unless-stopped
 
     # ── Runtime Environment Variables ────────────────────────────────────────
@@ -62,7 +62,7 @@ services:
       # ── MongoDB ─────────────────────────────────────────────────────────────
       # Uses the service name 'mongodb' as the hostname — Docker's internal
       # DNS resolves service names within the same network automatically.
-      MONGODB_URI: mongodb://mongodb:27017/sherymeet
+      MONGODB_URI: mongodb://mongodb:27017/openmeet
 
       # ── LiveKit Media Server ─────────────────────────────────────────────────
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
@@ -101,7 +101,7 @@ volumes:
 
 # ── Private Network ───────────────────────────────────────────────────────────
 networks:
-  sherymeet_network:
+  openmeet_network:
     driver: bridge
     # Both services share this network. The app reaches MongoDB via the
     # hostname 'mongodb' (Docker resolves service names within the network).

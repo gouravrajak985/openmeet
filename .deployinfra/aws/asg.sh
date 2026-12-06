@@ -1,5 +1,5 @@
 #!/bin/bash
-# asg.sh - Run SheryMeet behind an Application Load Balancer with an Auto
+# asg.sh - Run OpenMeet behind an Application Load Balancer with an Auto
 # Scaling group, so it scales out on heavy traffic and replaces unhealthy
 # servers automatically.
 #
@@ -7,7 +7,7 @@
 #                        │  HTTP :3000, health check /api/health
 #                        ▼
 #                 Auto Scaling group (private subnets, min..max t3.large)
-#                 each server: Docker + sherymeet-app image from ECR,
+#                 each server: Docker + openmeet-app image from ECR,
 #                 env pulled from Secrets Manager at boot (same as sm.sh)
 #                        │ outbound via the VPC NAT gateway (one fixed IP)
 #                        ▼
@@ -25,17 +25,17 @@
 #   bash asg.sh --status     Show servers, health and scaling state
 #
 # Settings come from .env.deploy (AWS_REGION, AWS_VPC_NAME, AWS_ECR_IMAGE,
-# SHERYMEET_SECRET_MANAGER_NAME, SHERYMEET_DOMAIN, SHERYMEET_INSTANCE_TYPE).
+# OPENMEET_SECRET_MANAGER_NAME, OPENMEET_DOMAIN, OPENMEET_INSTANCE_TYPE).
 # Optional overrides (defaults in brackets):
-#   SHERYMEET_ASG_MIN [2]  SHERYMEET_ASG_MAX [10]
-#   SHERYMEET_CPU_TARGET [60]   SHERYMEET_REQUESTS_PER_TARGET [30] (req/sec per instance)
-#   SHERYMEET_INSTANCE_PROFILE [IAM_PROFILE_NAME, else SheryMeetEC2Profile]
-# Resource names (all derived from SHERYMEET_ASG_PREFIX unless set):
-#   SHERYMEET_ASG_PREFIX [SHERYMEET_INSTANCE_NAME, else sherymeet-app]
-#   SHERYMEET_ALB_NAME [<prefix>-alb]        SHERYMEET_TG_NAME [<prefix>-tg]
-#   SHERYMEET_ALB_SG_NAME [<prefix>-alb-sg]  SHERYMEET_ASG_SG_NAME [<prefix>-asg-sg]
-#   SHERYMEET_LT_NAME [<prefix>-lt]          SHERYMEET_ASG_NAME [<prefix>-asg]
-#   SHERYMEET_ASG_INSTANCE_NAME [same as SHERYMEET_ASG_NAME]
+#   OPENMEET_ASG_MIN [2]  OPENMEET_ASG_MAX [10]
+#   OPENMEET_CPU_TARGET [60]   OPENMEET_REQUESTS_PER_TARGET [30] (req/sec per instance)
+#   OPENMEET_INSTANCE_PROFILE [IAM_PROFILE_NAME, else OpenMeetEC2Profile]
+# Resource names (all derived from OPENMEET_ASG_PREFIX unless set):
+#   OPENMEET_ASG_PREFIX [OPENMEET_INSTANCE_NAME, else openmeet-app]
+#   OPENMEET_ALB_NAME [<prefix>-alb]        OPENMEET_TG_NAME [<prefix>-tg]
+#   OPENMEET_ALB_SG_NAME [<prefix>-alb-sg]  OPENMEET_ASG_SG_NAME [<prefix>-asg-sg]
+#   OPENMEET_LT_NAME [<prefix>-lt]          OPENMEET_ASG_NAME [<prefix>-asg]
+#   OPENMEET_ASG_INSTANCE_NAME [same as OPENMEET_ASG_NAME]
 # Changing a name later makes the script create a NEW resource with that name;
 # it does not rename or delete the old one.
 
@@ -73,39 +73,39 @@ log_info() { echo -e "    $1"; }
 log_warn() { echo -e "  ${YELLOW}⚠${NC}  $1"; }
 log_err()  { echo -e "  ${RED}✘  ERROR: $1${NC}"; exit 1; }
 
-for v in AWS_REGION AWS_VPC_NAME AWS_ECR_IMAGE SHERYMEET_SECRET_MANAGER_NAME SHERYMEET_DOMAIN SHERYMEET_INSTANCE_TYPE; do
+for v in AWS_REGION AWS_VPC_NAME AWS_ECR_IMAGE OPENMEET_SECRET_MANAGER_NAME OPENMEET_DOMAIN OPENMEET_INSTANCE_TYPE; do
   [ -n "${!v}" ] || log_err "$v is not set in .env.deploy"
 done
 
 R="$AWS_REGION"
-ASG_MIN="${SHERYMEET_ASG_MIN:-2}"
-ASG_MAX="${SHERYMEET_ASG_MAX:-10}"
-CPU_TARGET="${SHERYMEET_CPU_TARGET:-60}"
-REQ_TARGET="${SHERYMEET_REQUESTS_PER_TARGET:-30}"
-PROFILE="${SHERYMEET_INSTANCE_PROFILE:-${IAM_PROFILE_NAME:-SheryMeetEC2Profile}}"   # created by sm.sh
+ASG_MIN="${OPENMEET_ASG_MIN:-2}"
+ASG_MAX="${OPENMEET_ASG_MAX:-10}"
+CPU_TARGET="${OPENMEET_CPU_TARGET:-60}"
+REQ_TARGET="${OPENMEET_REQUESTS_PER_TARGET:-30}"
+PROFILE="${OPENMEET_INSTANCE_PROFILE:-${IAM_PROFILE_NAME:-OpenMeetEC2Profile}}"   # created by sm.sh
 
 # Resource names from .env.deploy (see header). Defaults keep the original
-# sherymeet-app-* names when SHERYMEET_INSTANCE_NAME=sherymeet-app.
-NAME_PREFIX="${SHERYMEET_ASG_PREFIX:-${SHERYMEET_INSTANCE_NAME:-sherymeet-app}}"
-ALB_NAME="${SHERYMEET_ALB_NAME:-${NAME_PREFIX}-alb}"
-TG_NAME="${SHERYMEET_TG_NAME:-${NAME_PREFIX}-tg}"
-ALB_SG_NAME="${SHERYMEET_ALB_SG_NAME:-${NAME_PREFIX}-alb-sg}"
-APP_SG_NAME="${SHERYMEET_ASG_SG_NAME:-${NAME_PREFIX}-asg-sg}"
-LT_NAME="${SHERYMEET_LT_NAME:-${NAME_PREFIX}-lt}"
-ASG_NAME="${SHERYMEET_ASG_NAME:-${NAME_PREFIX}-asg}"
-INSTANCE_NAME="${SHERYMEET_ASG_INSTANCE_NAME:-${ASG_NAME}}"
+# openmeet-app-* names when OPENMEET_INSTANCE_NAME=openmeet-app.
+NAME_PREFIX="${OPENMEET_ASG_PREFIX:-${OPENMEET_INSTANCE_NAME:-openmeet-app}}"
+ALB_NAME="${OPENMEET_ALB_NAME:-${NAME_PREFIX}-alb}"
+TG_NAME="${OPENMEET_TG_NAME:-${NAME_PREFIX}-tg}"
+ALB_SG_NAME="${OPENMEET_ALB_SG_NAME:-${NAME_PREFIX}-alb-sg}"
+APP_SG_NAME="${OPENMEET_ASG_SG_NAME:-${NAME_PREFIX}-asg-sg}"
+LT_NAME="${OPENMEET_LT_NAME:-${NAME_PREFIX}-lt}"
+ASG_NAME="${OPENMEET_ASG_NAME:-${NAME_PREFIX}-asg}"
+INSTANCE_NAME="${OPENMEET_ASG_INSTANCE_NAME:-${ASG_NAME}}"
 
 # ALB and target group names: 1-32 chars, letters/digits/hyphens, no hyphen at either end.
-for pair in "SHERYMEET_ALB_NAME:$ALB_NAME" "SHERYMEET_TG_NAME:$TG_NAME"; do
+for pair in "OPENMEET_ALB_NAME:$ALB_NAME" "OPENMEET_TG_NAME:$TG_NAME"; do
   var="${pair%%:*}"; val="${pair#*:}"
   if [ ${#val} -gt 32 ] || ! [[ "$val" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
-    log_err "$var '$val' must be 1-32 letters, digits or hyphens (no hyphen at the ends). Shorten SHERYMEET_ASG_PREFIX or set $var."
+    log_err "$var '$val' must be 1-32 letters, digits or hyphens (no hyphen at the ends). Shorten OPENMEET_ASG_PREFIX or set $var."
   fi
 done
-# sm.sh --delete/--update terminate every instance named SHERYMEET_INSTANCE_NAME;
+# sm.sh --delete/--update terminate every instance named OPENMEET_INSTANCE_NAME;
 # Auto Scaling servers must not share that name.
-if [ -n "${SHERYMEET_INSTANCE_NAME:-}" ] && [ "$INSTANCE_NAME" = "$SHERYMEET_INSTANCE_NAME" ]; then
-  log_err "SHERYMEET_ASG_INSTANCE_NAME must differ from SHERYMEET_INSTANCE_NAME ('$SHERYMEET_INSTANCE_NAME'), or sm.sh --delete would terminate the scaled servers."
+if [ -n "${OPENMEET_INSTANCE_NAME:-}" ] && [ "$INSTANCE_NAME" = "$OPENMEET_INSTANCE_NAME" ]; then
+  log_err "OPENMEET_ASG_INSTANCE_NAME must differ from OPENMEET_INSTANCE_NAME ('$OPENMEET_INSTANCE_NAME'), or sm.sh --delete would terminate the scaled servers."
 fi
 
 none() { [ -z "$1" ] || [ "$1" = "None" ] || [ "$1" = "null" ]; }
@@ -114,7 +114,7 @@ none() { [ -z "$1" ] || [ "$1" = "None" ] || [ "$1" = "null" ]; }
 # STATUS
 # ───────────────────────────────────────────────────────────────────────────
 do_status() {
-  echo -e "${BOLD}SheryMeet scaling status${NC} (${R})"
+  echo -e "${BOLD}OpenMeet scaling status${NC} (${R})"
   local tg_arn alb_dns
   alb_dns=$(aws elbv2 describe-load-balancers --region "$R" --names "$ALB_NAME" \
     --query 'LoadBalancers[0].DNSName' --output text 2>/dev/null || echo "")
@@ -163,7 +163,7 @@ do_refresh() {
 # ───────────────────────────────────────────────────────────────────────────
 # DEPLOY / RECONCILE
 # ───────────────────────────────────────────────────────────────────────────
-echo -e "${BOLD}SheryMeet Auto Scaling + Load Balancer${NC}  region=${R}  domain=${SHERYMEET_DOMAIN}"
+echo -e "${BOLD}OpenMeet Auto Scaling + Load Balancer${NC}  region=${R}  domain=${OPENMEET_DOMAIN}"
 
 log_step 1 "Network"
 VPC_ID=$(aws ec2 describe-vpcs --region "$R" --filters "Name=tag:Name,Values=$AWS_VPC_NAME" \
@@ -221,19 +221,19 @@ allow() { # <sg> <port> <cidr|sg-id>  (adds rule if missing)
     log_err "Could not add tcp $2 from $3 to $1: $out"
   fi
 }
-ALB_SG=$(ensure_sg "$ALB_SG_NAME" "SheryMeet app ALB: HTTP/HTTPS from internet")
+ALB_SG=$(ensure_sg "$ALB_SG_NAME" "OpenMeet app ALB: HTTP/HTTPS from internet")
 allow "$ALB_SG" 80 0.0.0.0/0
 allow "$ALB_SG" 443 0.0.0.0/0
-APP_SG=$(ensure_sg "$APP_SG_NAME" "SheryMeet app servers: port 3000 from ALB only")
+APP_SG=$(ensure_sg "$APP_SG_NAME" "OpenMeet app servers: port 3000 from ALB only")
 allow "$APP_SG" 3000 "$ALB_SG"
 log_ok "ALB SG $ALB_SG (80/443 from anywhere)"
 log_ok "App SG $APP_SG (3000 from ALB only; no SSH — use SSM Session Manager)"
 
-log_step 3 "TLS certificate for $SHERYMEET_DOMAIN"
+log_step 3 "TLS certificate for $OPENMEET_DOMAIN"
 CERT_ARN=$(aws acm list-certificates --region "$R" --certificate-statuses PENDING_VALIDATION ISSUED \
-  --query "CertificateSummaryList[?DomainName=='$SHERYMEET_DOMAIN'].CertificateArn | [0]" --output text)
+  --query "CertificateSummaryList[?DomainName=='$OPENMEET_DOMAIN'].CertificateArn | [0]" --output text)
 if none "$CERT_ARN"; then
-  CERT_ARN=$(aws acm request-certificate --region "$R" --domain-name "$SHERYMEET_DOMAIN" \
+  CERT_ARN=$(aws acm request-certificate --region "$R" --domain-name "$OPENMEET_DOMAIN" \
     --validation-method DNS --query CertificateArn --output text)
   log_ok "Certificate requested"
   sleep 8
@@ -245,7 +245,7 @@ if [ "$CERT_STATUS" = "ISSUED" ]; then
 else
   read -r V_NAME V_VALUE <<< "$(aws acm describe-certificate --region "$R" --certificate-arn "$CERT_ARN" \
     --query 'Certificate.DomainValidationOptions[0].ResourceRecord.[Name,Value]' --output text)"
-  log_warn "Certificate is $CERT_STATUS. Add this DNS record where $SHERYMEET_DOMAIN is hosted (Cloudflare: DNS only, not proxied):"
+  log_warn "Certificate is $CERT_STATUS. Add this DNS record where $OPENMEET_DOMAIN is hosted (Cloudflare: DNS only, not proxied):"
   log_info "Type:  CNAME"
   log_info "Name:  ${BOLD}${V_NAME%.}${NC}"
   log_info "Value: ${BOLD}${V_VALUE%.}${NC}"
@@ -339,10 +339,10 @@ ECR_REGISTRY="${AWS_ECR_IMAGE%%/*}"
 USERDATA_FILE=$(mktemp)
 cat > "$USERDATA_FILE" <<EOF
 #!/bin/bash
-# SheryMeet app server (Auto Scaling). Same runtime as sm.sh, minus Caddy:
+# OpenMeet app server (Auto Scaling). Same runtime as sm.sh, minus Caddy:
 # the ALB terminates TLS and talks to the container on :3000.
 set -euxo pipefail
-exec > /var/log/sherymeet-boot.log 2>&1
+exec > /var/log/openmeet-boot.log 2>&1
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
@@ -355,15 +355,15 @@ unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install
 aws ecr get-login-password --region "${ECR_REGION}" \
   | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
 
-mkdir -p /opt/sherymeet
-aws secretsmanager get-secret-value --region "${R}" --secret-id "${SHERYMEET_SECRET_MANAGER_NAME}" \
+mkdir -p /opt/openmeet
+aws secretsmanager get-secret-value --region "${R}" --secret-id "${OPENMEET_SECRET_MANAGER_NAME}" \
   --query SecretString --output text \
-  | jq -r 'to_entries[] | "\(.key)=\(.value)"' > /opt/sherymeet/app.env
-chmod 600 /opt/sherymeet/app.env
+  | jq -r 'to_entries[] | "\(.key)=\(.value)"' > /opt/openmeet/app.env
+chmod 600 /opt/openmeet/app.env
 
 docker pull "${AWS_ECR_IMAGE}"
-docker run -d --name sherymeet --restart unless-stopped \
-  -p 3000:3000 -e NODE_ENV=production --env-file /opt/sherymeet/app.env \
+docker run -d --name openmeet --restart unless-stopped \
+  -p 3000:3000 -e NODE_ENV=production --env-file /opt/openmeet/app.env \
   --log-opt max-size=50m --log-opt max-file=3 \
   "${AWS_ECR_IMAGE}"
 EOF
@@ -371,7 +371,7 @@ USERDATA_B64=$(base64 < "$USERDATA_FILE" | tr -d '\n')
 rm -f "$USERDATA_FILE"
 
 LT_DATA=$(jq -nc \
-  --arg ami "$AMI_ID" --arg type "$SHERYMEET_INSTANCE_TYPE" --arg profile "$PROFILE" \
+  --arg ami "$AMI_ID" --arg type "$OPENMEET_INSTANCE_TYPE" --arg profile "$PROFILE" \
   --arg sg "$APP_SG" --arg ud "$USERDATA_B64" --arg name "$INSTANCE_NAME" '{
     ImageId: $ami, InstanceType: $type,
     IamInstanceProfile: {Name: $profile},
@@ -406,7 +406,7 @@ else
     --launch-template-data "$LT_DATA" >/dev/null
   log_ok "Launch template created"
 fi
-log_info "Ubuntu 24.04 ($AMI_ID), $SHERYMEET_INSTANCE_TYPE, profile $PROFILE"
+log_info "Ubuntu 24.04 ($AMI_ID), $OPENMEET_INSTANCE_TYPE, profile $PROFILE"
 
 log_step 7 "Auto Scaling group ($ASG_MIN..$ASG_MAX servers)"
 SUBNET_CSV=$(echo $PRIVATE_SUBNETS | tr ' ' ',')
@@ -443,7 +443,7 @@ fi
 
 log_step 8 "Scaling policies"
 aws autoscaling put-scaling-policy --region "$R" --auto-scaling-group-name "$ASG_NAME" \
-  --policy-name sherymeet-cpu-target --policy-type TargetTrackingScaling \
+  --policy-name openmeet-cpu-target --policy-type TargetTrackingScaling \
   --target-tracking-configuration "{\"PredefinedMetricSpecification\":{\"PredefinedMetricType\":\"ASGAverageCPUUtilization\"},\"TargetValue\":$CPU_TARGET}" >/dev/null
 ALB_LABEL="${ALB_ARN#*:loadbalancer/}"
 TG_LABEL="${TG_ARN#*:}"; TG_LABEL="${TG_LABEL#*:*:*:*:}"
@@ -452,15 +452,15 @@ TG_LABEL="${TG_ARN#*:}"; TG_LABEL="${TG_LABEL#*:*:*:*:}"
 REQ_TARGET_PER_MIN=$((REQ_TARGET * 60))
 if ! none "$(listener_arn 80)$(listener_arn 443)"; then
   aws autoscaling put-scaling-policy --region "$R" --auto-scaling-group-name "$ASG_NAME" \
-    --policy-name sherymeet-requests-target --policy-type TargetTrackingScaling \
+    --policy-name openmeet-requests-target --policy-type TargetTrackingScaling \
     --target-tracking-configuration "{\"PredefinedMetricSpecification\":{\"PredefinedMetricType\":\"ALBRequestCountPerTarget\",\"ResourceLabel\":\"${ALB_LABEL}/${TG_LABEL}\"},\"TargetValue\":$REQ_TARGET_PER_MIN}" >/dev/null
 fi
 log_ok "Scale out when average CPU > ${CPU_TARGET}% or > ${REQ_TARGET} req/sec (${REQ_TARGET_PER_MIN}/min) per server; scale in when quiet"
 
 log_step 9 "CloudWatch alarms"
-# Names match the alarms already live in AWS (sherymeet-cpu-high, ...), so a
+# Names match the alarms already live in AWS (openmeet-cpu-high, ...), so a
 # rerun updates them instead of creating duplicates.
-ALARM_PREFIX="${SHERYMEET_ALARM_PREFIX:-sherymeet}"
+ALARM_PREFIX="${OPENMEET_ALARM_PREFIX:-openmeet}"
 # CPU High Alarm
 aws cloudwatch put-metric-alarm --region "$R" \
   --alarm-name "${ALARM_PREFIX}-cpu-high" \
@@ -510,6 +510,6 @@ echo -e "  Servers take ~5 minutes to boot. Watch: ${BOLD}bash asg.sh --status${
 echo ""
 echo -e "  ${BOLD}Before switching DNS:${NC}"
 echo -e "  1. If MongoDB Atlas / Redis Cloud restrict IPs, allow the NAT IP ${BOLD}$NAT_IP${NC}"
-echo -e "  2. When targets are healthy and the certificate is ISSUED, point ${BOLD}$SHERYMEET_DOMAIN${NC}"
+echo -e "  2. When targets are healthy and the certificate is ISSUED, point ${BOLD}$OPENMEET_DOMAIN${NC}"
 echo -e "     at ${BOLD}$ALB_DNS${NC} (Cloudflare: CNAME, DNS only). Keep the old server running"
 echo -e "     until traffic has moved, then stop it."

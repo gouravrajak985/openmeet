@@ -70,7 +70,7 @@ run() {
 }
 
 echo -e "${BOLD}================================================${NC}"
-echo -e "${BOLD}   SheryMeet → AWS Security Group Setup        ${NC}"
+echo -e "${BOLD}   OpenMeet → AWS Security Group Setup         ${NC}"
 echo -e "${BOLD}================================================${NC}"
 
 # ============================================================
@@ -104,15 +104,15 @@ LIVEKIT_SG=$(run "Creating '${LIVEKIT_SECURITY_GROUP_NAME}'" \
     --output text)
 log_ok "LiveKit SG: ${LIVEKIT_SG}"
 
-SHERYMEET_SG=$(run "Creating '${SHERYMEET_SECURITY_GROUP_NAME}'" \
+OPENMEET_SG=$(run "Creating '${OPENMEET_SECURITY_GROUP_NAME}'" \
   aws ec2 create-security-group \
     --region "$AWS_REGION" \
-    --group-name "$SHERYMEET_SECURITY_GROUP_NAME" \
-    --description "SheryMeet Security Group" \
+    --group-name "$OPENMEET_SECURITY_GROUP_NAME" \
+    --description "OpenMeet Security Group" \
     --vpc-id "$VPC_ID" \
     --query "GroupId" \
     --output text)
-log_ok "SheryMeet SG: ${SHERYMEET_SG}"
+log_ok "OpenMeet SG: ${OPENMEET_SG}"
 
 REDIS_SG=$(run "Creating '${REDIS_SECURITY_GROUP_NAME}'" \
   aws ec2 create-security-group \
@@ -150,15 +150,15 @@ run "Allow UDP 50000-60000 (media)" \
 
 
 # ============================================================
-# STEP 4: Rules for sherymeet-security-group
+# STEP 4: Rules for openmeet-security-group
 # ============================================================
-log_step 4 "Adding rules to '${SHERYMEET_SECURITY_GROUP_NAME}'"
+log_step 4 "Adding rules to '${OPENMEET_SECURITY_GROUP_NAME}'"
 
 for PORT in 22 80 443; do
   run "Allow TCP ${PORT}" \
     aws ec2 authorize-security-group-ingress \
       --region "$AWS_REGION" \
-      --group-id "$SHERYMEET_SG" \
+      --group-id "$OPENMEET_SG" \
       --protocol tcp \
       --port "$PORT" \
       --cidr 0.0.0.0/0 >/dev/null
@@ -178,11 +178,11 @@ run "Allow TCP 22 (SSH)" \
     --port 22 \
     --cidr 0.0.0.0/0 >/dev/null
 
-run "Allow TCP 6379 from LiveKit + SheryMeet SGs" \
+run "Allow TCP 6379 from LiveKit + OpenMeet SGs" \
   aws ec2 authorize-security-group-ingress \
     --region "$AWS_REGION" \
     --group-id "$REDIS_SG" \
-    --ip-permissions "[{\"IpProtocol\":\"tcp\",\"FromPort\":6379,\"ToPort\":6379,\"UserIdGroupPairs\":[{\"GroupId\":\"$LIVEKIT_SG\"},{\"GroupId\":\"$SHERYMEET_SG\"}]}]" >/dev/null
+    --ip-permissions "[{\"IpProtocol\":\"tcp\",\"FromPort\":6379,\"ToPort\":6379,\"UserIdGroupPairs\":[{\"GroupId\":\"$LIVEKIT_SG\"},{\"GroupId\":\"$OPENMEET_SG\"}]}]" >/dev/null
 
 
 # ============================================================
@@ -195,6 +195,6 @@ echo -e "${GREEN}${BOLD}================================================${NC}"
 echo ""
 echo -e "  ${BOLD}VPC:${NC}       ${CYAN}${VPC_ID}${NC}"
 echo -e "  ${BOLD}LiveKit:${NC}   ${CYAN}${LIVEKIT_SG}${NC}"
-echo -e "  ${BOLD}SheryMeet:${NC} ${CYAN}${SHERYMEET_SG}${NC}"
+echo -e "  ${BOLD}OpenMeet:${NC}  ${CYAN}${OPENMEET_SG}${NC}"
 echo -e "  ${BOLD}Redis:${NC}     ${CYAN}${REDIS_SG}${NC}"
 echo ""

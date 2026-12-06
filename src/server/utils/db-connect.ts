@@ -8,7 +8,7 @@ function getMongoUri(): string {
     if (isProduction()) {
       throw new Error("MONGODB_URI must be set in production");
     }
-    return "mongodb://localhost:27017/sherymeet";
+    return "mongodb://localhost:27017/openmeet";
   }
   return uri;
 }

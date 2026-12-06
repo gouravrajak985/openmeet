@@ -56,7 +56,7 @@ run() {
 }
 
 echo -e "${BOLD}================================================${NC}"
-echo -e "${BOLD}   SheryMeet → AWS Redis Deployment            ${NC}"
+echo -e "${BOLD}   OpenMeet → AWS Redis Deployment             ${NC}"
 echo -e "${BOLD}================================================${NC}"
 
 # ============================================================
@@ -191,6 +191,6 @@ echo -e "  ${BOLD}REDIS_URL:${NC} ${CYAN}redis://:${REDIS_PASSWORD}@${PUBLIC_IP}
 echo ""
 echo -e "  ${YELLOW}⚠${NC}  Docker is still installing/starting via cloud-init on first boot;"
 echo -e "     give it a minute before connecting. Security group only allows"
-echo -e "     port 6379 from the LiveKit and SheryMeet security groups — not"
+echo -e "     port 6379 from the LiveKit and OpenMeet security groups — not"
 echo -e "     the public internet — so this URL only works from those instances."
 echo ""

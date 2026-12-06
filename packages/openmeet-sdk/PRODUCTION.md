@@ -1,7 +1,7 @@
-# SheryMeet SDK - Production Guide
+# OpenMeet SDK - Production Guide
 
-> **Note:** Commands marked with `(root)` run from project root `/sherymeet/`.  
-> Commands marked with `(sdk)` run from `/sherymeet/packages/shery-meet-sdk/`.
+> **Note:** Commands marked with `(root)` run from project root `/openmeet/`.  
+> Commands marked with `(sdk)` run from `/openmeet/packages/openmeet-sdk/`.
 
 ---
 
@@ -10,8 +10,8 @@
 ### 1. Update Version
 
 ```bash
-# (sdk) - Run from packages/shery-meet-sdk/
-cd packages/shery-meet-sdk
+# (sdk) - Run from packages/openmeet-sdk/
+cd packages/openmeet-sdk
 
 # Patch release (1.0.0 → 1.0.1)
 npm version patch
@@ -25,10 +25,10 @@ npm version major
 
 ### 2. Update Base URL
 
-In `packages/shery-meet-sdk/src/shery-meet.ts`, ensure the default URL is correct (line ~81):
+In `packages/openmeet-sdk/src/openmeet.ts`, ensure the default URL is correct (line ~81):
 
 ```typescript
-return typeof window !== "undefined" ? window.location.origin : "https://sherymeet.pugly.in"; // ← Your production domain
+return typeof window !== "undefined" ? window.location.origin : "https://openmeet.example.com"; // ← Your production domain
 ```
 
 ### 3. Build the SDK
@@ -38,7 +38,7 @@ return typeof window !== "undefined" ? window.location.origin : "https://sheryme
 npm run build:sdk
 
 # OR (sdk) - Run from SDK directory
-cd packages/shery-meet-sdk
+cd packages/openmeet-sdk
 npm install
 npm run build
 ```
@@ -58,7 +58,7 @@ npm run build
 
 ```bash
 # (root)
-cd packages/shery-meet-sdk
+cd packages/openmeet-sdk
 ```
 
 ### 2. Login to npm
@@ -91,10 +91,10 @@ cd ../..
 
 ```bash
 # Start from project root
-cd /path/to/sherymeet
+cd /path/to/openmeet
 
 # 1. Navigate to SDK
-cd packages/shery-meet-sdk
+cd packages/openmeet-sdk
 
 # 2. Install dependencies (if needed)
 npm install
@@ -119,7 +119,7 @@ git add -A
 git commit -m "chore: release SDK v1.0.1"
 
 # 9. Publish SDK to npm
-cd packages/shery-meet-sdk
+cd packages/openmeet-sdk
 npm publish
 cd ../..
 
@@ -133,7 +133,7 @@ git push origin main --tags
 
 ## Available npm Scripts
 
-### From Project Root (`/sherymeet/`)
+### From Project Root (`/openmeet/`)
 
 | Command              | Description                         |
 | -------------------- | ----------------------------------- |
@@ -142,7 +142,7 @@ git push origin main --tags
 | `npm run build:next` | Build only Next.js (skip SDK)       |
 | `npm run dev`        | Start dev server                    |
 
-### From SDK Directory (`/sherymeet/packages/shery-meet-sdk/`)
+### From SDK Directory (`/openmeet/packages/openmeet-sdk/`)
 
 | Command             | Description                |
 | ------------------- | -------------------------- |
@@ -156,18 +156,18 @@ git push origin main --tags
 ## Directory Structure
 
 ```
-sherymeet/                          # Project root
+openmeet/                           # Project root
 ├── package.json                    # Root package.json
 ├── public/
 │   └── sdk/
-│       └── shery-meet.js          # Built SDK (served at /sdk/shery-meet.js)
+│       └── openmeet.js            # Built SDK (served at /sdk/openmeet.js)
 └── packages/
-    └── shery-meet-sdk/            # SDK package
+    └── openmeet-sdk/              # SDK package
         ├── package.json           # SDK package.json
         ├── src/
         │   ├── index.ts
         │   ├── types.ts
-        │   └── shery-meet.ts
+        │   └── openmeet.ts
         └── dist/                  # Built files (git-ignored)
             ├── index.js           # ESM
             ├── index.cjs          # CommonJS
@@ -182,16 +182,16 @@ Using unpkg or jsdelivr serves the SDK from free CDNs — no bandwidth cost on y
 
 ```html
 <!-- unpkg (always latest) -->
-<script src="https://unpkg.com/sherymeet-sdk@latest/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk@latest/dist/index.global.js"></script>
 
 <!-- unpkg (pinned version - for production stability) -->
-<script src="https://unpkg.com/sherymeet-sdk@2.0.1/dist/index.global.js"></script>
+<script src="https://unpkg.com/openmeet-sdk@2.0.1/dist/index.global.js"></script>
 
 <!-- jsdelivr (always latest) -->
-<script src="https://cdn.jsdelivr.net/npm/sherymeet-sdk@latest/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/openmeet-sdk@latest/dist/index.global.js"></script>
 
 <!-- jsdelivr (pinned version - for production stability) -->
-<script src="https://cdn.jsdelivr.net/npm/sherymeet-sdk@2.0.1/dist/index.global.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/openmeet-sdk@2.0.1/dist/index.global.js"></script>
 ```
 
 ---
@@ -204,7 +204,7 @@ Using unpkg or jsdelivr serves the SDK from free CDNs — no bandwidth cost on y
 NEXT_PUBLIC_LIVEKIT_URL=wss://your-livekit-server.com
 LIVEKIT_API_KEY=your-api-key
 LIVEKIT_API_SECRET=your-api-secret
-NEXT_PUBLIC_APP_URL=https://sherymeet.pugly.in
+NEXT_PUBLIC_APP_URL=https://openmeet.example.com
 ```
 
 ---
@@ -224,14 +224,14 @@ NEXT_PUBLIC_APP_URL=https://sherymeet.pugly.in
 
 ```javascript
 // Check if SDK loaded
-console.log(window.SheryMeet); // Should exist
-console.log(SheryMeet.VERSION); // Should print version
+console.log(window.OpenMeet); // Should exist
+console.log(OpenMeet.VERSION); // Should print version
 ```
 
 ### Debug mode
 
 ```javascript
-const meet = new SheryMeet({
+const meet = new OpenMeet({
   container: "#meeting",
   debug: true, // Logs all postMessage traffic
 });
@@ -241,7 +241,7 @@ const meet = new SheryMeet({
 
 ```bash
 # (sdk) Clean and rebuild
-cd packages/shery-meet-sdk
+cd packages/openmeet-sdk
 npm run clean
 npm install
 npm run build

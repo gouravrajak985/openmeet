@@ -21,7 +21,7 @@ const envSchema = z.object({
   AUDIT_LOG_TTL_DAYS: z.coerce.number().int().positive().default(90),
   AWS_REGION: z.string().default("ap-south-1"),
   AWS_TRANSCRIBE_REGION: z.string().default("us-east-1"),
-  AWS_S3_BUCKET_NAME: z.string().default("sherymeet-recordings"),
+  AWS_S3_BUCKET_NAME: z.string().default("openmeet-recordings"),
   AWS_S3_REGION: z.string().default("ap-south-1"),
   AWS_SECRET_ACCESS_KEY: z.string().optional(),
   AWS_SESSION_TOKEN: z.string().optional(),

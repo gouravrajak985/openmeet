@@ -1,5 +1,5 @@
 // Webinar layouts, removed timers, exit pages after leaving, and the
-// SheryMeet dark theme.
+// OpenMeet dark theme.
 //
 // Run: node --import tsx --test tests/meeting-ui.test.mjs
 import "./helpers/setup.mjs";
@@ -236,10 +236,10 @@ test("leaving and ending no longer redirect to the home page", async () => {
 });
 
 // ============================================================================
-// SheryMeet dark theme (colors only)
+// OpenMeet dark theme (colors only)
 // ============================================================================
 
-test("theme tokens use the SheryMeet dark palette", async () => {
+test("theme tokens use the OpenMeet dark palette", async () => {
   const css = await readFile(new URL("../src/app/globals.css", import.meta.url), "utf8");
   const token = (name) =>
     css.match(new RegExp(`--color-md-${name}:\\s*(#[0-9a-fA-F]{6})`))?.[1]?.toLowerCase();

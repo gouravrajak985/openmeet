@@ -1021,6 +1021,35 @@ body {
   outline-offset: 2px;
 }
 
+/* A side panel beside the meeting stage: its width animates, so the stage and controls move with it.
+   The panel inside keeps its full width and slides/fades in from the right edge. */
+.panel-inline {
+  width: 0;
+  transition: width 320ms var(--ease-spring);
+}
+.panel-inline[data-open] {
+  width: calc(20rem + 1rem);
+}
+.panel-inline-inner {
+  width: 20rem;
+  margin-left: 1rem;
+  opacity: 0;
+  transform: translateX(24px);
+  transition:
+    opacity 240ms var(--ease-soft),
+    transform 320ms var(--ease-spring);
+}
+.panel-inline[data-open] .panel-inline-inner {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-inline,
+  .panel-inline-inner {
+    transition: none;
+  }
+}
+
 /* Panel enter/exit wrappers. */
 .panel-slide-in {
   animation: panelIn 0.32s var(--ease-spring) forwards;

@@ -23,9 +23,13 @@ import { useMeetingStore } from "@/store/useMeetingStore";
 import { ParticipantRole } from "@/types/roles";
 import { getParticipantRole, isCoHostOrAbove, isHostRole } from "./participant-permissions";
 import { getAvatarUrl } from "@/lib/avatar";
+import WaitingRoomSection from "./WaitingRoomSection";
+import type { WaitingRoomState } from "@/hooks/media-server/useWaitingRoom";
 
 interface ParticipantsPanelProps {
   room: Room;
+  /** Meetings, for hosts and co-hosts: the lock and the people waiting to be let in. */
+  waitingRoom?: WaitingRoomState;
   onClose: () => void;
   isFullScreen?: boolean;
 }
@@ -34,6 +38,7 @@ type GroupKey = "hosts" | "panelists" | "attendees";
 
 export default function ParticipantsPanel({
   room,
+  waitingRoom,
   onClose,
   isFullScreen = false,
 }: ParticipantsPanelProps) {
@@ -195,6 +200,8 @@ export default function ParticipantsPanel({
 
       {/* Grouped list */}
       <div className="flex-1 overflow-y-auto px-2 py-2 space-y-2 scrollbar-hidden">
+        {waitingRoom?.enabled && <WaitingRoomSection waitingRoom={waitingRoom} />}
+
         {showRequests && meetDetails && (
           <WebinarRequestsSection webinarId={meetDetails.roomId} searchQuery={searchQuery} />
         )}

@@ -47,6 +47,8 @@ export interface PublicMeetDetails {
   endedAt: Date | null;
   /** Shown on the brand screen (no camera on, nothing shared). */
   brandName: string | null;
+  /** Meetings: people who open the link ask to join and wait for a host. */
+  locked: boolean;
 }
 
 export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
@@ -63,6 +65,7 @@ export function toPublicMeetDetails(room: IConferenceRoom): PublicMeetDetails {
     startedAt: room.startedAt,
     endedAt: room.endedAt,
     brandName: room.brandName ?? null,
+    locked: room.locked === true,
   };
 }
 

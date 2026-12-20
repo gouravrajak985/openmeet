@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { getAvatarUrl } from "@/lib/avatar";
 import { Participant, RemoteParticipant } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
@@ -20,7 +20,20 @@ interface LayoutManagerProps {
   onOverflowClick?: () => void;
   /** Shown full-stage when nobody has a camera on and nothing is shared. */
   brandName?: string | null;
+  /**
+   * Only give a tile to people whose camera is on. Screen shares still show
+   * (and are not affected by the presenter's camera); audio is played
+   * separately, so people with their camera off are still heard.
+   */
+  cameraOnly?: boolean;
+  /** A side panel sits beside the stage: screen-share tiles move to a row on top. */
+  sidePanelOpen?: boolean;
 }
+
+// The side panel beside the stage: its width when open (globals.css, .panel-inline[data-open]) and how long
+// its slide takes (320 ms there), plus a little margin.
+const PANEL_WIDTH_REM = 21;
+const PANEL_SETTLE_MS = 380;
 
 export const LayoutManager: React.FC<LayoutManagerProps> = ({
   localParticipant,
@@ -30,6 +43,8 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   emptyMessage,
   onOverflowClick,
   brandName,
+  cameraOnly = false,
+  sidePanelOpen = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -44,6 +59,11 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
   const layoutMode = effectiveLayoutMode(selectedLayoutMode, meetDetails?.type === "webinar");
   const pinnedSet = useMemo(() => new Set(pinnedParticipantIds), [pinnedParticipantIds]);
 
+  // While the side panel slides open or shut, the stage's width changes on every frame. Laying the tiles
+  // out again at each in-between width made them jitter: a different number of tiles fits each time, and
+  // every new target restarted their glide. So during the slide the stage's sizes are ignored.
+  const settlingUntil = useRef(0);
+
   // ResizeObserver to track container sizes in real-time
   useEffect(() => {
     const el = containerRef.current;
@@ -51,6 +71,7 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
 
     const observer = new ResizeObserver((entries) => {
       if (!entries || entries.length === 0) return;
+      if (performance.now() < settlingUntil.current) return;
       const width = Math.floor(entries[0].contentRect.width);
       const height = Math.floor(entries[0].contentRect.height);
       setDimensions((prev) =>
@@ -61,6 +82,35 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // When the panel starts opening or closing, lay the tiles out once for the stage's final width (the
+  // panel's width taken off or given back) so they glide straight there, together with the panel; when the
+  // slide is over, measure for real once, in case the guess was a little off.
+  const panelWasOpen = useRef(sidePanelOpen);
+  useLayoutEffect(() => {
+    if (panelWasOpen.current === sidePanelOpen) return;
+    panelWasOpen.current = sidePanelOpen;
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      return { width: Math.floor(rect.width), height: Math.floor(rect.height) };
+    };
+    const now = measure();
+    const panel =
+      PANEL_WIDTH_REM * parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
+    const width = Math.max(Math.floor(now.width + (sidePanelOpen ? -panel : panel)), 1);
+    setDimensions({ width, height: now.height });
+    settlingUntil.current = performance.now() + PANEL_SETTLE_MS;
+    const timer = setTimeout(() => {
+      settlingUntil.current = 0;
+      const after = measure();
+      setDimensions((prev) =>
+        prev.width === after.width && prev.height === after.height ? prev : after,
+      );
+    }, PANEL_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [sidePanelOpen]);
 
   // 1. Gather all active participants and map to LayoutParticipant format
   const mappedParticipants = useMemo<LayoutParticipant[]>(() => {
@@ -93,8 +143,10 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
       });
     });
 
-    return list;
-  }, [localParticipant, remoteParticipants, updateKey]);
+    return cameraOnly ? list.filter((p) => p.isVideoEnabled) : list;
+  }, [localParticipant, remoteParticipants, updateKey, cameraOnly]);
+  // People are here, just without a camera on (cameraOnly hid their tiles).
+  const everyoneCameraOff = cameraOnly && (!!localParticipant || remoteParticipants.length > 0);
 
   // 2. Gather all active screen share publications
   const mappedScreenShares = useMemo<LayoutScreenShare[]>(() => {
@@ -153,6 +205,7 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
       viewportWidth: dimensions.width,
       viewportHeight: dimensions.height,
       mode: layoutMode,
+      sidePanelOpen,
     });
   }, [
     mappedParticipants,
@@ -161,6 +214,7 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
     activeSpeaker,
     dimensions,
     layoutMode,
+    sidePanelOpen,
     updateKey,
   ]);
 
@@ -277,18 +331,21 @@ export const LayoutManager: React.FC<LayoutManagerProps> = ({
           />
         )}
 
-      {!brandName && mappedParticipants.length === 0 && mappedScreenShares.length === 0 && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-md-on-surface-variant text-sm animate-fade-in">
-          {emptyMessage ? (
-            <>
-              <span className="w-4 h-4 rounded-full border-2 border-md-primary/60 border-t-transparent animate-spin" />
-              <span>{emptyMessage}</span>
-            </>
-          ) : (
-            <span>No participants in call</span>
-          )}
-        </div>
-      )}
+      {!brandName &&
+        !everyoneCameraOff &&
+        mappedParticipants.length === 0 &&
+        mappedScreenShares.length === 0 && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-md-on-surface-variant text-sm animate-fade-in">
+            {emptyMessage ? (
+              <>
+                <span className="w-4 h-4 rounded-full border-2 border-md-primary/60 border-t-transparent animate-spin" />
+                <span>{emptyMessage}</span>
+              </>
+            ) : (
+              <span>No participants in call</span>
+            )}
+          </div>
+        )}
     </div>
   );
 };

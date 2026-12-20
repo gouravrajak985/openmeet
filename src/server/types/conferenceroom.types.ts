@@ -36,6 +36,7 @@ export interface IConferenceRoom {
   isTranscription: boolean;
   createdBy?: string; // User ID for meet/webinar type
   brandName?: string | null; // API client name shown when no video is on (e.g. "OpenMeet")
+  locked?: boolean; // Meetings: link joiners wait for a host to let them in
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -53,6 +54,7 @@ export interface IConferenceRoomDocument extends Document {
   isTranscription: boolean;
   createdBy?: string; // User ID for meet/webinar type
   brandName?: string | null; // API client name shown when no video is on (e.g. "OpenMeet")
+  locked?: boolean; // Meetings: link joiners wait for a host to let them in
   createdAt: Date;
   updatedAt: Date;
 }

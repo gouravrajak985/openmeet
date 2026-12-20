@@ -2,6 +2,12 @@ import { LayoutItem, LayoutParticipant, LayoutEngineParams, LayoutResult } from 
 
 /** Space between tiles, in px. */
 export const TILE_GAP = 8;
+/**
+ * Camera tiles beside or above a main stage stack above it, so when a side panel
+ * opens or closes and they glide between the column and the top row, they pass
+ * in front of the screen share rather than behind it.
+ */
+const STRIP_Z = 3;
 /** Upper bound for any tile grid or strip. */
 const MAX_TILES_PER_PAGE = 49;
 const SCREEN_ASPECT = 16 / 9;
@@ -200,9 +206,39 @@ function single(
   };
 }
 
+/** Moves layout items by (dx, dy). */
+function shift(items: LayoutItem[], dx: number, dy: number): LayoutItem[] {
+  return items.map((item) => ({
+    ...item,
+    x: Math.round(item.x + dx),
+    y: Math.round(item.y + dy),
+  }));
+}
+
+/** Stacks strip tiles above the stage (see STRIP_Z). */
+function onTop(items: LayoutItem[]): LayoutItem[] {
+  return items.map((item) => ({ ...item, zIndex: STRIP_Z }));
+}
+
+/** Bounding box of a set of items. */
+function bounds(items: LayoutItem[]) {
+  const x = Math.min(...items.map((i) => i.x));
+  const y = Math.min(...items.map((i) => i.y));
+  return {
+    x,
+    y,
+    w: Math.max(...items.map((i) => i.x + i.width)) - x,
+    h: Math.max(...items.map((i) => i.y + i.height)) - y,
+  };
+}
+
 /**
  * A main stage (screen share or focused person) with everyone else alongside it:
- * a column on the right for landscape screens, a small grid underneath on portrait ones.
+ * - landscape: a column of tiles on the right, sitting right next to the stage
+ *   and centred with it;
+ * - landscape with a side panel open (`placement: "top"`): a centred row of tiles
+ *   above the stage;
+ * - portrait: a small grid underneath.
  */
 function stageWithStrip(
   stage: TileRef[],
@@ -210,6 +246,7 @@ function stageWithStrip(
   w: number,
   h: number,
   stageAspect: number | number[],
+  placement: "side" | "top" = "side",
 ): LayoutItem[] {
   // Keep your own tile in view (in the first few slots) instead of letting it fall into "+N others".
   const localIdx = people.findIndex((p) => p.isLocal);
@@ -220,7 +257,29 @@ function stageWithStrip(
   }
   if (people.length === 0) return fitGrid(stage, 0, 0, w, h, stageAspect, 2);
   const landscape = w >= h * 1.15;
+  if (landscape && placement === "top") {
+    // Row of tiles on top, centred; the stage takes the rest below. The pair is
+    // centred vertically, so a width-limited stage doesn't leave a gap under it.
+    const rowH = Math.round(Math.min(Math.max(h * 0.18, 90), 160));
+    const tileW = rowH * (16 / 9);
+    const rowItems = fitWithOverflow(people, 0, 0, w, rowH, {
+      minW: tileW * 0.9,
+      aspects: [16 / 9],
+      maxTiles: Math.max(Math.floor((w + TILE_GAP) / (tileW + TILE_GAP)), 1),
+    });
+    if (rowItems.length === 0) return fitGrid(stage, 0, 0, w, h, stageAspect, 2);
+    const row = bounds(rowItems);
+    const stageItems = fitGrid(stage, 0, 0, w, h - row.h - TILE_GAP, stageAspect, 2);
+    const main = bounds(stageItems);
+    const top = (h - (row.h + TILE_GAP + main.h)) / 2;
+    return [
+      ...shift(stageItems, 0, top + row.h + TILE_GAP - main.y),
+      ...onTop(shift(rowItems, 0, top - row.y)),
+    ];
+  }
   if (landscape) {
+    // Column of tiles on the right. The stage and the column are kept together
+    // and centred as a pair, so the tiles sit beside the share, not at the far edge.
     const stripW = Math.round(Math.min(Math.max(w * 0.2, 168), 300));
     const stageW = w - stripW - TILE_GAP;
     const stageItems = fitGrid(stage, 0, 0, stageW, h, stageAspect, 2);
@@ -229,7 +288,12 @@ function stageWithStrip(
       aspects: [16 / 9],
       maxTiles: Math.max(Math.floor((h + TILE_GAP) / (stripW / (16 / 9) + TILE_GAP)), 1),
     });
-    return [...stageItems, ...stripItems];
+    const main = bounds(stageItems);
+    const left = (w - (main.w + TILE_GAP + stripW)) / 2;
+    return [
+      ...shift(stageItems, left - main.x, 0),
+      ...onTop(shift(stripItems, left + main.w + TILE_GAP - (stageW + TILE_GAP), 0)),
+    ];
   }
   // Portrait: stage sized to the width, people share what's left below.
   const aspects = Array.isArray(stageAspect) ? stageAspect : [stageAspect];
@@ -244,7 +308,7 @@ function stageWithStrip(
     aspects: [16 / 9, 4 / 3],
     maxTiles: 6,
   });
-  return [...stageItems, ...stripItems];
+  return [...stageItems, ...onTop(stripItems)];
 }
 
 export function calculateLayout(params: LayoutEngineParams): LayoutResult {
@@ -256,7 +320,10 @@ export function calculateLayout(params: LayoutEngineParams): LayoutResult {
     viewportWidth: w,
     viewportHeight: h,
     mode,
+    sidePanelOpen = false,
   } = params;
+  // With a side panel beside the stage, screen-share tiles go in a row on top.
+  const stripPlacement = sidePanelOpen ? "top" : "side";
   const empty: LayoutResult = { items: [] };
   if (w <= 0 || h <= 0) return empty;
 
@@ -269,6 +336,7 @@ export function calculateLayout(params: LayoutEngineParams): LayoutResult {
   const focusPerson = pinned[0] || speaker;
   const screens: TileRef[] = screenShares.map((s) => ({ id: s.id, type: "screen" }));
   const hasScreens = screens.length > 0;
+  const STAGE_ASPECT: number | number[] = SCREEN_ASPECT;
 
   // A pin beats an automatic screen-share stage in the focus layouts.
   const screenFirst = hasScreens && pinned.length === 0;
@@ -277,21 +345,33 @@ export function calculateLayout(params: LayoutEngineParams): LayoutResult {
   if (hasScreens && activeMode === "grid") activeMode = "presenter";
 
   if (activeMode === "spotlight") {
-    if (screenFirst) return { items: [single(screens[0].id, "screen", w, h, SCREEN_ASPECT)] };
+    if (screenFirst)
+      return {
+        items: [
+          single(
+            screens[0].id,
+            "screen",
+            w,
+            h,
+            Array.isArray(STAGE_ASPECT) ? undefined : STAGE_ASPECT,
+          ),
+        ],
+      };
     if (!focusPerson) return empty;
     return { items: [single(focusPerson.id, "video", w, h)] };
   }
 
   if (activeMode === "content-first" && hasScreens) {
-    return { items: fitGrid(screens, 0, 0, w, h, SCREEN_ASPECT) };
+    return { items: fitGrid(screens, 0, 0, w, h, STAGE_ASPECT) };
   }
 
   if (activeMode === "presenter" && hasScreens) {
-    return { items: stageWithStrip(screens, sorted, w, h, SCREEN_ASPECT) };
+    return { items: stageWithStrip(screens, sorted, w, h, STAGE_ASPECT, stripPlacement) };
   }
 
   if (activeMode === "sidebar" && sorted.length > 0) {
-    if (screenFirst) return { items: stageWithStrip(screens, sorted, w, h, SCREEN_ASPECT) };
+    if (screenFirst)
+      return { items: stageWithStrip(screens, sorted, w, h, STAGE_ASPECT, stripPlacement) };
     if (!focusPerson) return empty;
     const rest = sorted.filter((p) => p.id !== focusPerson.id);
     const stageAspect = w >= h * 1.15 ? 16 / 9 : [16 / 9, 4 / 3, 1];
@@ -340,7 +420,7 @@ export function calculateLayout(params: LayoutEngineParams): LayoutResult {
 
   // GRID (also the fallback for focus layouts with nothing to focus on)
   if (sorted.length === 0)
-    return hasScreens ? { items: fitGrid(screens, 0, 0, w, h, SCREEN_ASPECT) } : empty;
+    return hasScreens ? { items: fitGrid(screens, 0, 0, w, h, STAGE_ASPECT) } : empty;
   // Like Meet's default view: up to 9 tiles (6 on phones). Past that, the last tile
   // becomes "+N more" and opens the participants list. Your own tile always stays.
   const cap = Math.min(gridCapacity(w, h), w < 640 ? GRID_MAX_TILES_PHONE : GRID_MAX_TILES);

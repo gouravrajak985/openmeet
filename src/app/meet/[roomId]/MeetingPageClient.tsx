@@ -6,6 +6,8 @@ import { useMeetingStore } from "@/store/useMeetingStore";
 import { useRoomConnection } from "@/hooks/media-server/useRoomConnection";
 import { initEmbedBridge, emitEmbedEvent } from "@/components/meet/embed-bridge";
 import PreJoinScreen from "@/components/meet/PreJoinScreen";
+import GateScreen from "@/components/meet/GateScreen";
+import KnockGate from "@/components/meet/KnockGate";
 import ConferenceRoom from "@/components/meet/ConferenceRoom";
 import {
   Loader2,
@@ -55,6 +57,7 @@ export enum GateStatus {
   READY = "ready",
   ERROR = "error",
   MEET_JOIN = "meetJoin", // For meet type: user needs to enter name
+  KNOCKING = "knocking", // Locked meeting: asked to join, waiting for a host to let them in
   // Registered webinar states
   WEBINAR_AUTH_REQUIRED = "webinarAuthRequired", // User needs to login
   WEBINAR_REGISTER = "webinarRegister", // User needs to register
@@ -63,61 +66,6 @@ export enum GateStatus {
   // Phone registration states
   WEBINAR_PHONE_REGISTER = "webinarPhoneRegister", // Phone OTP registration
   WEBINAR_CHOOSE_METHOD = "webinarChooseMethod", // Choose Google or Phone
-}
-
-function GateScreen({
-  eyebrow,
-  icon,
-  title,
-  description,
-  tone = "primary",
-  children,
-}: {
-  eyebrow?: string;
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-  tone?: "primary" | "error";
-  children?: React.ReactNode;
-}) {
-  const discTone =
-    tone === "error"
-      ? "bg-md-error-container text-md-on-error-container"
-      : "bg-md-primary text-md-on-primary";
-  const eyebrowTone = tone === "error" ? "text-md-error" : "text-md-primary";
-
-  return (
-    <div className="min-h-screen bg-md-surface flex flex-col justify-center items-center p-4 short:p-3 animate-fade-in">
-      <div className="flex flex-col items-center text-center max-w-xl">
-        {/* Status disc */}
-        <div
-          className={`w-[104px] h-[104px] short:w-[64px] short:h-[64px] rounded-full flex items-center justify-center mb-10 short:mb-4 ${discTone} [&>svg]:short:w-6 [&>svg]:short:h-6`}
-        >
-          {icon}
-        </div>
-
-        {eyebrow && (
-          <p
-            className={`mb-5 short:mb-2 text-[11px] short:text-[9px] font-semibold uppercase tracking-[0.28em] ${eyebrowTone}`}
-          >
-            {eyebrow}
-          </p>
-        )}
-
-        <h1 className="font-display text-5xl md:text-6xl short:text-2xl font-bold tracking-tight text-md-on-surface mb-5 short:mb-2 text-balance">
-          {title}
-        </h1>
-
-        <p className="text-lg short:text-sm text-md-on-surface-variant leading-relaxed mb-11 short:mb-4 max-w-md text-balance">
-          {description}
-        </p>
-
-        <div className="w-full max-w-sm flex flex-col items-center gap-4 short:gap-2">
-          {children}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export default function MeetingPageClient({ roomId, token }: MeetingPageClientProps) {
@@ -140,6 +88,8 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   const [hasEntered, setHasEntered] = useState(false);
   const [activeToken, setActiveToken] = useState("");
   const [gateStatus, setGateStatus] = useState<GateStatus>(GateStatus.VERIFYING);
+  // The name entered on the pre-join screen, while waiting in a locked meeting's waiting room.
+  const [knockName, setKnockName] = useState("");
 
   const [gateMessage, setGateMessage] = useState("");
   const [isStarting, setIsStarting] = useState(false);
@@ -554,6 +504,13 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
 
         // Get token using the entered name
         const result = await getMeetToken({ roomId, name: enteredName });
+        // A locked meeting: ask to join and wait for a host (KnockGate), then connect.
+        if (result.success && result.data?.waitingRoom) {
+          setConnectionStatus(false, false, null);
+          setKnockName(enteredName);
+          setGateStatus(GateStatus.KNOCKING);
+          return;
+        }
         if (!result.success || !result.data?.token) {
           setConnectionStatus(false, false, null);
           toast.error(result.message || "Unable to join the meeting.");
@@ -1002,6 +959,31 @@ export default function MeetingPageClient({ roomId, token }: MeetingPageClientPr
   // Meet type: participant joining without token - show prejoin with name entry
   if (gateStatus === GateStatus.MEET_JOIN) {
     return <PreJoinScreen roomId={roomId} onJoin={handleMeetJoin} allowNameEdit />;
+  }
+
+  // Locked meeting: waiting for a host to let this person in.
+  if (gateStatus === GateStatus.KNOCKING) {
+    return (
+      <KnockGate
+        roomId={roomId}
+        name={knockName}
+        onLeave={() => setGateStatus(GateStatus.MEET_JOIN)}
+        onToken={(joinToken) => {
+          const envUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+          if (!envUrl) {
+            toast.error("Could not join the meeting. Please try again.");
+            return;
+          }
+          setActiveToken(joinToken);
+          verifyParamsRef.current = { token: joinToken, password: "" };
+          setUsername(knockName);
+          setServerUrl(envUrl);
+          setMeetingInfo(roomId, joinToken);
+          setGateStatus(GateStatus.READY);
+          setHasEntered(true);
+        }}
+      />
+    );
   }
 
   // Registered webinar: requires authentication

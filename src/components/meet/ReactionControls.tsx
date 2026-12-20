@@ -78,9 +78,9 @@ export default function ReactionControls({
         aria-label={reason ? `Reactions: ${reason}` : "Reactions"}
         aria-expanded={open && !disabled}
         title={reason ?? "Reactions"}
-        className="control-btn p-2.5 sm:p-3.5 rounded-full hover:bg-md-surface-container-highest text-md-on-surface-variant disabled:opacity-30 disabled:pointer-events-none"
+        className="control-btn p-2 @lg:p-2.5 @3xl:p-3.5 rounded-full hover:bg-md-surface-container-highest text-md-on-surface-variant disabled:opacity-30 disabled:pointer-events-none"
       >
-        <Smile className="w-4 h-4 sm:w-5 sm:h-5" />
+        <Smile className="w-4 h-4 @3xl:w-5 @3xl:h-5" />
       </button>
       {open &&
         !disabled &&

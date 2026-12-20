@@ -131,6 +131,8 @@ interface GetMeetTokenResponse {
     token?: string;
     meet?: PublicMeetDetails;
     meetStatus?: StatusType;
+    /** The meeting is locked: ask to join (KnockGate) instead of joining straight away. */
+    waitingRoom?: boolean;
   };
 }
 

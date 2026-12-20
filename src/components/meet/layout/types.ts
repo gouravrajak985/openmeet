@@ -42,6 +42,12 @@ export interface LayoutEngineParams {
   viewportWidth: number;
   viewportHeight: number;
   mode: LayoutMode;
+  /**
+   * A side panel (chat, participants, settings) sits beside the stage. With a
+   * screen share, the camera tiles then move to a row above it instead of a
+   * column beside it, so the share keeps as much width as possible.
+   */
+  sidePanelOpen?: boolean;
 }
 
 export interface LayoutResult {

@@ -67,6 +67,11 @@ const ConferenceRoomSchema = new Schema<IConferenceRoomDocument>(
       default: null,
       index: true,
     },
+    // Meetings only: newcomers who open the link wait in the waiting room until a host lets them in.
+    locked: {
+      type: Boolean,
+      default: false,
+    },
     // API client name shown on the brand screen (no camera on, nothing shared).
     brandName: {
       type: String,

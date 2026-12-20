@@ -2,13 +2,29 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { Send, X, MessageSquare, Lock, MoreVertical, MessageSquareOff, Trash2 } from "lucide-react";
+import { X, MessageSquare, Lock, MoreVertical, MessageSquareOff, Trash2 } from "lucide-react";
 import { useChat } from "@/hooks/media-server/useChat";
 import { Room, ConnectionState } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import type { ChatRecipient } from "@/store/useMeetingStore";
 import { isCoHostOrAbove, isHostRole } from "./participant-permissions";
 import ChatLockControl from "./ChatLockControl";
+import MeetChatComposer from "./MeetChatComposer";
+import RichText from "@/components/compose/RichText";
+
+// Formatting in meeting messages, readable on your own (filled) bubbles and on others'.
+const MINE_TEXT = {
+  mention: "rounded px-0.5 font-semibold underline decoration-white/50",
+  code: "rounded bg-black/20 px-1 font-mono text-[12px]",
+  link: "underline",
+  list: "my-0.5 list-disc pl-4",
+};
+const THEIR_TEXT = {
+  mention: "rounded bg-md-primary/20 px-0.5 font-semibold text-md-primary",
+  code: "rounded bg-md-surface-container-highest px-1 font-mono text-[12px]",
+  link: "text-md-primary underline",
+  list: "my-0.5 list-disc pl-4",
+};
 import { toast } from "sonner";
 
 interface ChatPanelProps {
@@ -136,8 +152,19 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
     };
   }, [isHost, lastChatSentAt, chatSlowModeSeconds]);
 
+  // Other people in the call, for @mentions.
+  const mentionable = Array.from(room.remoteParticipants.values())
+    .map((participant) => participant.name || participant.identity)
+    .filter(Boolean);
+  // Names to highlight in a message: anyone in the call written as @Name.
+  const everyone = [...mentionable, room.localParticipant.name || ""].filter(Boolean);
+  const mentionNamesFor = (text: string) => everyone.filter((name) => text.includes(`@${name}`));
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    await sendNow();
+  };
+  const sendNow = async () => {
     if (!canSend || sending || !inputText.trim()) return;
     const text = inputText.trim();
     setSending(true);
@@ -252,13 +279,17 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
                 )}
                 <div className="relative flex items-start gap-1">
                   <div
-                    className={`px-3 py-2 text-[13px] leading-relaxed break-words ${
+                    className={`px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap ${
                       isMe
                         ? "bg-md-primary text-md-on-primary rounded-2xl rounded-br-md"
                         : "bg-md-surface-container border border-md-outline-variant/30 text-md-on-surface rounded-2xl rounded-bl-md"
                     }`}
                   >
-                    {msg.text}
+                    <RichText
+                      text={msg.text}
+                      mentionNames={mentionNamesFor(msg.text)}
+                      classes={isMe ? MINE_TEXT : THEIR_TEXT}
+                    />
                   </div>
                   {showMenu && (
                     <button
@@ -289,37 +320,28 @@ export default function ChatPanel({ room, onClose, isFullScreen = false }: ChatP
           </p>
         )}
 
-        <div className="flex items-end gap-2">
-          <input
-            type="text"
-            disabled={!canCompose || sending}
-            aria-label="Chat message"
-            placeholder={
-              cooldownRemaining > 0
-                ? `Wait ${cooldownRemaining}s...`
-                : recipient === "host"
-                  ? "Private message to hosts..."
-                  : "Type a message..."
-            }
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            className="flex-1 min-w-0 bg-md-surface border border-md-outline-variant/50 focus:border-md-primary/50 px-3.5 py-2.5 rounded-xl text-sm text-md-on-surface placeholder:text-md-on-surface-variant/60 outline-none transition-colors disabled:opacity-50"
-          />
-          <button
-            type="submit"
-            disabled={!canSend || sending || !inputText.trim()}
-            aria-label={
-              cooldownRemaining > 0
-                ? `Wait ${cooldownRemaining} seconds`
-                : recipient === "host"
-                  ? "Send to hosts"
-                  : "Send message"
-            }
-            className="flex-shrink-0 w-10 h-10 bg-md-primary hover:bg-md-primary-hover text-md-on-primary rounded-xl transition-[colors,transform] flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </div>
+        <MeetChatComposer
+          value={inputText}
+          onChange={setInputText}
+          onSend={() => void sendNow()}
+          people={mentionable}
+          disabled={!canCompose || sending}
+          canSend={canSend && !sending && !!inputText.trim()}
+          placeholder={
+            cooldownRemaining > 0
+              ? `Wait ${cooldownRemaining}s...`
+              : recipient === "host"
+                ? "Private message to hosts..."
+                : "Type a message..."
+          }
+          sendLabel={
+            cooldownRemaining > 0
+              ? `Wait ${cooldownRemaining} seconds`
+              : recipient === "host"
+                ? "Send to hosts"
+                : "Send message"
+          }
+        />
       </form>
 
       {/* Dropdown menu rendered via portal */}

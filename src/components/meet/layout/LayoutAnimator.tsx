@@ -20,9 +20,11 @@ const LayoutAnimator: React.FC<LayoutAnimatorProps> = ({ layout, children, class
     height: `${layout.height}px`,
     transform: `translate3d(${layout.x}px, ${layout.y}px, 0)`,
     zIndex: layout.zIndex,
-    // Smooth transitions for grid cell shifts and size changes
+    // Tiles glide to their new place and size on the same curve and timing as the
+    // side panel's slide (globals.css: panelIn, --ease-spring), so the panel and
+    // the tiles move together.
     transition:
-      "transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "transform 0.36s var(--ease-spring), width 0.36s var(--ease-spring), height 0.36s var(--ease-spring)",
     willChange: "transform, width, height",
     boxSizing: "border-box",
     // padding: '4px', // Slight spacing between tiles for Google Meet look

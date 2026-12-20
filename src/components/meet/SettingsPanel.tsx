@@ -1,65 +1,23 @@
 "use client";
 
 import React from "react";
-import {
-  X,
-  Settings,
-  LayoutGrid,
-  Maximize2,
-  Columns,
-  Presentation,
-  Tv2,
-  Layers,
-  Subtitles,
-  Circle,
-  Square,
-  LogOut,
-  Check,
-} from "lucide-react";
+import { X, Settings, Subtitles, Check } from "lucide-react";
 import { Room } from "livekit-client";
 import { useMeetingStore } from "@/store/useMeetingStore";
 import { toast } from "sonner";
-import { type LayoutMode, WEBINAR_LAYOUT_MODES, effectiveLayoutMode } from "./layout/types";
 
+// Captions and preferences. The layout picker is in the room's top bar; recording and leaving are in
+// the control bar (More menu and Leave button).
 interface SettingsPanelProps {
   room: Room;
   onClose: () => void;
-  /** Host or co-host: may start and stop the recording. */
-  isAdmin: boolean;
-  isRecording: boolean;
-  isRecordingLoading: boolean;
-  toggleRecording: () => void;
-  setShowLeaveModal: (show: boolean) => void;
   isFullScreen?: boolean;
 }
 
-const layoutOptions: { mode: LayoutMode; label: string; icon: typeof LayoutGrid }[] = [
-  { mode: "grid", label: "Grid", icon: LayoutGrid },
-  { mode: "spotlight", label: "Spotlight", icon: Maximize2 },
-  { mode: "sidebar", label: "Sidebar", icon: Columns },
-  { mode: "presenter", label: "Presenter", icon: Presentation },
-  { mode: "content-first", label: "Content", icon: Tv2 },
-  { mode: "pip", label: "PiP", icon: Layers },
-];
-
-export default function SettingsPanel({
-  onClose,
-  isAdmin,
-  isRecording,
-  isRecordingLoading,
-  toggleRecording,
-  setShowLeaveModal,
-  isFullScreen = false,
-}: SettingsPanelProps) {
-  const { layoutMode, setLayoutMode, captionsEnabled, toggleCaptions, meetDetails } =
-    useMeetingStore();
+export default function SettingsPanel({ onClose, isFullScreen = false }: SettingsPanelProps) {
+  const { captionsEnabled, toggleCaptions, meetDetails } = useMeetingStore();
 
   const transcriptionAllowed = meetDetails?.isTranscription === true;
-  const isWebinar = meetDetails?.type === "webinar";
-  const availableLayouts = isWebinar
-    ? layoutOptions.filter((option) => WEBINAR_LAYOUT_MODES.includes(option.mode))
-    : layoutOptions;
-  const activeLayoutMode = effectiveLayoutMode(layoutMode, isWebinar);
 
   return (
     <div
@@ -73,7 +31,7 @@ export default function SettingsPanel({
           </div>
           <div>
             <h4 className="font-semibold text-md-on-surface text-sm">Settings</h4>
-            <p className="text-[10px] text-md-on-surface-variant">Layout & preferences</p>
+            <p className="text-[10px] text-md-on-surface-variant">Captions & preferences</p>
           </div>
         </div>
         <button
@@ -86,38 +44,6 @@ export default function SettingsPanel({
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto scrollbar-hidden">
-        {/* Layout Section */}
-        <div className="px-3 py-4">
-          <span className="px-1 text-[10px] font-semibold text-md-on-surface-variant uppercase tracking-wide">
-            Layout
-          </span>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {availableLayouts.map((option) => {
-              const Icon = option.icon;
-              const isSelected = activeLayoutMode === option.mode;
-              return (
-                <button
-                  key={option.mode}
-                  onClick={() => {
-                    setLayoutMode(option.mode);
-                    toast.success(`${option.label} view`);
-                  }}
-                  className={`flex flex-col items-center gap-1.5 p-3 rounded-xl transition-colors ${
-                    isSelected
-                      ? "bg-md-primary text-md-on-primary"
-                      : "bg-md-surface-container border border-md-outline-variant/30 text-md-on-surface-variant hover:text-md-on-surface hover:border-md-outline-variant/60"
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  <span className="text-[10px] font-medium">{option.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="h-px mx-3 bg-md-outline-variant/30" />
-
         {/* Captions Section */}
         <div className="px-3 py-4">
           <span className="px-1 text-[10px] font-semibold text-md-on-surface-variant uppercase tracking-wide">
@@ -165,72 +91,6 @@ export default function SettingsPanel({
               </div>
             )}
           </button>
-        </div>
-
-        <div className="h-px mx-3 bg-md-outline-variant/30" />
-
-        {/* Actions Section */}
-        <div className="px-3 py-4">
-          <span className="px-1 text-[10px] font-semibold text-md-on-surface-variant uppercase tracking-wide">
-            Meeting
-          </span>
-          <div className="mt-2 space-y-2">
-            <button
-              onClick={() => {
-                onClose();
-                setShowLeaveModal(true);
-              }}
-              className="w-full flex items-center gap-3 p-3 rounded-xl bg-md-surface-container border border-md-outline-variant/30 hover:border-md-error/30 hover:bg-md-error/5 transition-colors group"
-            >
-              <div className="w-8 h-8 rounded-lg bg-md-surface-variant/50 group-hover:bg-md-error/10 flex items-center justify-center transition-colors">
-                <LogOut className="w-4 h-4 text-md-on-surface-variant group-hover:text-md-error transition-colors" />
-              </div>
-              <div className="text-left">
-                <p className="text-sm font-medium text-md-on-surface group-hover:text-md-error transition-colors">
-                  Leave Meeting
-                </p>
-                <p className="text-[10px] text-md-on-surface-variant">Exit this call</p>
-              </div>
-            </button>
-
-            {isAdmin && (
-              <button
-                onClick={toggleRecording}
-                disabled={isRecordingLoading}
-                className={`w-full flex items-center gap-3 p-3 rounded-xl border transition-colors disabled:opacity-50 ${
-                  isRecording
-                    ? "bg-md-error/10 border-md-error/20 hover:bg-md-error/20"
-                    : "bg-md-surface-container border-md-outline-variant/30 hover:bg-md-surface-container-highest"
-                }`}
-              >
-                <div
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                    isRecording ? "bg-md-error/20" : "bg-md-surface-variant/50"
-                  }`}
-                >
-                  {isRecording ? (
-                    <Square className="w-3.5 h-3.5 text-md-error fill-current" />
-                  ) : (
-                    <Circle className="w-4 h-4 text-md-error" />
-                  )}
-                </div>
-                <div className="text-left">
-                  <p
-                    className={`text-sm font-medium ${isRecording ? "text-md-error" : "text-md-on-surface"}`}
-                  >
-                    {isRecording ? "Stop Recording" : "Start Recording"}
-                  </p>
-                  <p className="text-[10px] text-md-on-surface-variant">
-                    {isRecordingLoading
-                      ? "Please wait…"
-                      : isRecording
-                        ? "Recording is on"
-                        : "Record this meeting"}
-                  </p>
-                </div>
-              </button>
-            )}
-          </div>
         </div>
       </div>
     </div>

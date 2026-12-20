@@ -1,0 +1,135 @@
+/* Shared chat composer parts (emoji picker), in the colours of where they're used. */
+.ep {
+  --ep-bg: var(--color-md-surface-container);
+  --ep-ink: var(--color-md-on-surface);
+  --ep-muted: var(--color-md-on-surface-variant);
+  --ep-line: var(--color-md-outline-variant);
+  --ep-hover: var(--color-md-surface-container-highest);
+  --ep-active: var(--color-md-secondary-container);
+  --ep-focus: var(--color-md-primary);
+}
+.ep[data-variant="dashboard"] {
+  --ep-bg: var(--color-paper-2);
+  --ep-ink: var(--color-ink);
+  --ep-muted: var(--color-muted);
+  --ep-line: var(--color-rule);
+  --ep-hover: var(--color-paper);
+  --ep-active: var(--color-sky);
+  --ep-focus: var(--color-focus);
+  min-height: 0;
+}
+.ep {
+  position: fixed;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 16px));
+  height: min(380px, calc(100dvh - 24px));
+  overflow: hidden;
+  border: 1px solid var(--ep-line);
+  border-radius: 16px;
+  background: var(--ep-bg);
+  color: var(--ep-ink);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.22);
+  font-size: 14px;
+}
+.ep-search {
+  margin: 10px 10px 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--ep-line);
+  border-radius: 10px;
+}
+.ep-search:focus-within {
+  border-color: var(--ep-focus);
+}
+.ep-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--ep-ink);
+  font: inherit;
+  outline: none;
+}
+.ep-search svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ep-muted);
+  flex: none;
+}
+.ep-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px 6px;
+  border-bottom: 1px solid var(--ep-line);
+}
+.ep-tabs button {
+  flex: 1;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 17px;
+  cursor: pointer;
+  filter: grayscale(0.6);
+  opacity: 0.75;
+}
+.ep-tabs button:hover {
+  background: var(--ep-hover);
+  opacity: 1;
+}
+.ep-tabs button[aria-selected="true"] {
+  background: var(--ep-active);
+  filter: none;
+  opacity: 1;
+}
+.ep-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px 8px;
+  scrollbar-width: none;
+}
+.ep-body::-webkit-scrollbar {
+  display: none;
+}
+.ep-h {
+  margin: 6px 4px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ep-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ep-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+}
+.ep-grid button {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ep-grid button:hover,
+.ep-grid button:focus-visible,
+.ep-grid button[data-active] {
+  background: var(--ep-hover);
+  outline: none;
+}
+.ep-empty {
+  padding: 32px 8px;
+  text-align: center;
+  color: var(--ep-muted);
+}
+.ep-search input:focus-visible {
+  outline: none;
+}

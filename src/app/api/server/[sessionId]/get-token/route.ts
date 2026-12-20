@@ -59,6 +59,14 @@ async function getTokenHandler(request: AuthenticatedRequest): Promise<Response>
       throw new ApiError("This session has already ended", 400);
     }
 
+    // A locked meeting: people who open the link ask to join (POST .../knock) and a host lets them in.
+    if (isMeet && session.locked) {
+      return ApiResponse.success(
+        { waitingRoom: true, meet: toPublicMeetDetails(session), meetStatus: session.status },
+        "This meeting is locked. Ask to join and wait for the host.",
+      );
+    }
+
     // Generate participant token
     // For meet: PARTICIPANT role with full publish permissions
     // For webinar: PARTICIPANT role but generateToken will restrict publish based on room type

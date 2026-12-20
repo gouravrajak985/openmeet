@@ -21,8 +21,9 @@ const { exitReasonFor } = await import("../src/hooks/media-server/useRoomConnect
 const { useMeetingStore: componentStore } = createRequire(import.meta.url)(
   "../src/store/useMeetingStore.ts",
 );
-const SettingsPanelModule = await import("../src/components/meet/SettingsPanel.tsx");
-const SettingsPanel = SettingsPanelModule.default?.default ?? SettingsPanelModule.default;
+const { layoutOptionsFor } = await import("../src/components/meet/layout/layoutOptions.ts");
+const LayoutMenuModule = await import("../src/components/meet/LayoutMenu.tsx");
+const LayoutMenu = LayoutMenuModule.default?.default ?? LayoutMenuModule.default;
 
 /**
  * Server rendering reads a zustand store's INITIAL state (its server
@@ -42,33 +43,17 @@ function withStoreState(store, patch, run) {
   }
 }
 
-const ALL_LAYOUTS = ["Grid", "Spotlight", "Sidebar", "Presenter", "Content", "PiP"];
+const ALL_LAYOUTS = ["Grid", "Spotlight", "Sidebar", "Presenter", "Content", "Picture in picture"];
 
-function renderSettings() {
-  return renderToStaticMarkup(
-    React.createElement(SettingsPanel, {
-      room: {},
-      onClose() {},
-      isAdmin: false,
-      handleEndMeeting() {},
-      setShowLeaveModal() {},
-    }),
-  );
+/** The layout picker in the room's top bar, closed: its button shows the layout in use. */
+function renderLayoutMenu() {
+  return renderToStaticMarkup(React.createElement(LayoutMenu));
 }
 
-/** Labels of the layout buttons, and which one is selected. */
-function layoutButtons(html) {
-  const buttons = [
-    ...html.matchAll(
-      /<button[^>]*class="([^"]*)"[^>]*>(?:(?!<\/button>).)*?<span[^>]*>([^<]+)<\/span><\/button>/gs,
-    ),
-  ];
-  return buttons
-    .map(([, cls, label]) => ({
-      label,
-      selected: cls.includes("bg-md-primary text-md-on-primary"),
-    }))
-    .filter(({ label }) => ALL_LAYOUTS.includes(label));
+/** The label on the layout picker's button (the layout in use). */
+function selectedLayoutLabel(html) {
+  const match = html.match(/<button[^>]*aria-label="Layout"[^>]*>.*?<span[^>]*>([^<]+)<\/span>/s);
+  return match?.[1];
 }
 
 // ============================================================================
@@ -91,30 +76,22 @@ test("webinars fall back to Presenter for any layout they don't offer; meets kee
 });
 
 test("the webinar layout picker shows only Presenter and Spotlight, with Presenter selected by default", () => {
+  assert.deepEqual(
+    layoutOptionsFor(true).map((option) => option.label),
+    ["Spotlight", "Presenter"],
+  );
   withStoreState(componentStore, { meetDetails: { type: "webinar" }, layoutMode: "grid" }, () => {
-    const buttons = layoutButtons(renderSettings());
-    assert.deepEqual(
-      buttons.map((b) => b.label),
-      ["Spotlight", "Presenter"],
-    );
-    assert.deepEqual(
-      buttons.filter((b) => b.selected).map((b) => b.label),
-      ["Presenter"],
-    );
+    assert.equal(selectedLayoutLabel(renderLayoutMenu()), "Presenter");
   });
 });
 
 test("the meet layout picker keeps all six layouts with Grid as the default", () => {
+  assert.deepEqual(
+    layoutOptionsFor(false).map((option) => option.label),
+    ALL_LAYOUTS,
+  );
   withStoreState(componentStore, { meetDetails: { type: "meet" }, layoutMode: "grid" }, () => {
-    const buttons = layoutButtons(renderSettings());
-    assert.deepEqual(
-      buttons.map((b) => b.label),
-      ALL_LAYOUTS,
-    );
-    assert.deepEqual(
-      buttons.filter((b) => b.selected).map((b) => b.label),
-      ["Grid"],
-    );
+    assert.equal(selectedLayoutLabel(renderLayoutMenu()), "Grid");
   });
 });
 
@@ -146,13 +123,15 @@ test("Presenter without a screen share looks exactly like the old default Grid v
 // Timers removed
 // ============================================================================
 
-test("the meeting header no longer has a clock or duration timer", async () => {
+test("only hosts and co-hosts see the call timer (top bar pill); the screen-share tile has none", async () => {
   // ConferenceRoom needs a live Room to render, so check its source instead.
   const source = await readFile(
     new URL("../src/components/meet/ConferenceRoom.tsx", import.meta.url),
     "utf8",
   );
-  assert.doesNotMatch(source, /formatDuration|setDuration|<Clock\b/);
+  // The one timer is inside the hosts' pill: {isAdmin && ( <button ...> <Clock .../> {formatDuration(duration)}
+  assert.match(source, /\{isAdmin && \(\s*<button[^]*?<Clock\b[^]*?formatDuration\(duration\)/);
+  assert.equal(source.match(/<Clock\b/g)?.length, 1);
   const tile = await readFile(
     new URL("../src/components/meet/layout/ScreenShareTile.tsx", import.meta.url),
     "utf8",

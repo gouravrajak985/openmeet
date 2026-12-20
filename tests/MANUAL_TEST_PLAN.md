@@ -34,9 +34,9 @@ Promote the second account to co-host **while the meeting is running** and don't
 
 ## 4. Timers
 
-- [ ] No clock in the meeting header, in meet or webinar rooms.
+- [ ] Hosts and co-hosts see a pill in the middle of the top bar (from 640 px wide): call time, people in the call, and "N waiting" when people wait to be let in. Clicking it opens Participants. Participants and panelists see no clock.
 - [ ] No timer on the screen-share tile; the volume, PiP and fullscreen controls still work.
-- [ ] On mobile, the header's left side shows nothing, or only REC when recording.
+- [ ] The top bar's left side shows the meeting ID (opens to copy the ID or link), then raised hands and REC; the right side shows the Layout menu.
 
 ## 5. Exit pages
 
